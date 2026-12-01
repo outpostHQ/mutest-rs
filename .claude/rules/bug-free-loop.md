@@ -3,12 +3,11 @@
 Loaded each session. Goal: 100% bug-free software, by people or agents; each step has a measure.
 
 1. **Map.** List the parts where data can be lost or a result can be wrong. Check them first.
-2. **Design.** Write a TLA+ spec for each design where two processes, a crash or a retry meet.
-   Map each action to its function (`\* code:`), run TLC and Apalache, and keep a known-bad
-   variant that the check must refute.
-3. **Code.** Give each function the strongest check its language has: a Verus law (proven), a
-   Kani harness (bounded), Miri, loom or a fuzz target. Label each function proven, bounded,
-   design checked, tested, assumed or unverified. A gate refuses a label that goes down.
+2. **Design.** Write a proofhouse design for each place where two processes, a crash or a retry
+   meet. Map each action to its function, and keep a known-bad variant that the check must refute.
+3. **Code.** Give each function the strongest proofhouse check it can get: a law (proven) or a
+   bounded check (bounded), else a test. Label each function proven, bounded, design checked,
+   tested, assumed or unverified. A gate refuses a label that goes down.
 4. **Oracle.** Where another tool is the reference, a ledger of cases must agree with it exactly.
 5. **Order** (owner, 2026-10-23). Per feature or bug: a proof with a mutant, the smallest function,
    the feature on real data at once, read; a failure: fix the cause, rerun, never the full suite.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/outpostHQ/chock/main/schema/baseline-v1.json",
   "version": 1,
-  "chock": "0.22.2",
+  "chock": "0.22.3",
   "gates": {
     "admits": {},
     "assertions": {},
@@ -554,11 +554,7 @@
       "tests/ui/mutation/ops/relational_op_invert/invert_relational_checks.rs": 5
     },
     "lines": {
-      "total": 58273
-    },
-    "links": {
-      "proofs/tla/MutantScheduling.tla#mutest-runtime/src/test_runner.rs::run_test_in_process": 1,
-      "proofs/tla/WorkerRestart.tla#mutest-runtime/src/supervisor.rs::supervise": 1
+      "total": 57662
     },
     "manifest": {},
     "modcheck": {},
@@ -873,7 +869,6 @@
     "features": "feature declaration issue(s)",
     "lean": "removable line(s)",
     "lines": "line(s)",
-    "links": "stale link(s)",
     "manifest": "unpinned dependency declaration(s)",
     "modcheck": "orphan module file(s)",
     "mutest": "mutation(s) no test killed",
