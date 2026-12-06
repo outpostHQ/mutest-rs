@@ -1198,11 +1198,11 @@ pub fn mutest_main_static(test_suite: TestSuite<'_>, meta_mutant: &'static MetaM
     test_runner::inherit_test_thread_state(); test_runner::dispatch_subprocess_owner();
     let TestSuite::Tests(tests, external_tests_extra) = test_suite;
     let (test_name, runner_pid, list) = (env::var(test_runner::TEST_SUBPROCESS_INVOCATION), env::var_os(test_runner::TEST_RUNNER_PID_VAR), env::var_os(test_runner::TESTS_OF_CHILD_VAR));
-    // SAFETY: No other thread is running, so each thread that names no stack size gets the one set here, 64 MiB.
+    // SAFETY: No other thread is running, so each thread that names no stack size gets `RUST_MIN_STACK`, or 64 MiB.
     // NOTE: An unoptimized frame keeps the locals of each substitution of its function: many times the 2 MiB of libtest.
     unsafe {
-        if env::var_os("RUST_MIN_STACK").is_none() { env::set_var("RUST_MIN_STACK", "67108864"); }
-        for var in [test_runner::TEST_SUBPROCESS_INVOCATION, test_runner::TEST_RUNNER_PID_VAR, test_runner::TESTS_OF_CHILD_VAR] { env::remove_var(var); }
+        env::set_var("RUST_MIN_STACK", env::var_os("RUST_MIN_STACK").unwrap_or_else(|| "67108864".into()));
+        env::remove_var(test_runner::TEST_SUBPROCESS_INVOCATION); env::remove_var(test_runner::TEST_RUNNER_PID_VAR); env::remove_var(test_runner::TESTS_OF_CHILD_VAR);
     }
     if let Ok(test_name) = test_name {
         crate::supervisor::end_with_runner(runner_pid);

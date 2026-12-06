@@ -968,6 +968,17 @@ pub mod inspect {
 
 #[cfg(test)]
 mod tests {
+    use crate::analysis::{Descr, hir};
+
+    #[test]
+    fn the_new_expression_kinds_have_their_own_labels() {
+        let expr = || Box::new(super::Expr { id: super::DUMMY_NODE_ID, kind: super::ExprKind::Dummy, span: rustc_span::DUMMY_SP, attrs: Default::default(), tokens: None });
+        assert_eq!([super::ExprKind::Gca(expr()), super::ExprKind::RawHandle(expr())].map(|kind| kind.descr()), ["generic const argument", "raw place handle"]);
+        let path = hir::Path { span: rustc_span::DUMMY_SP, res: hir::Res::Err, segments: &[] };
+        let place = hir::PlaceExpr { path: hir::QPath::Resolved(None, &path), path_span: rustc_span::DUMMY_SP, projections: &[] };
+        assert_eq!(hir::ExprKind::RawHandle(&place).descr(), "raw place handle");
+    }
+
     #[test]
     fn expr_str_round_trips_its_input() {
         rustc_span::create_default_session_globals_then(|| {
