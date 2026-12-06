@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rustc_interface::Config as CompilerConfig;
 use rustc_session::EarlyDiagCtxt;
-use rustc_session::config::{ExternEntry, ExternLocation, Externs, OutputType, build_target_config, host_tuple};
+use rustc_session::{config::{ExternEntry, ExternLocation, Externs, build_target_config, host_tuple}, output::OutputType};
 use rustc_session::search_paths::{PathKind, SearchPath};
 use rustc_session::utils::CanonicalizedPath;
 

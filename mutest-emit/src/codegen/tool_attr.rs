@@ -57,7 +57,7 @@ pub fn strip_from_exported_macros(krate: &mut ast::Crate) {
         fn visit_item(&mut self, item: &mut ast::Item) {
             if let ast::ItemKind::MacroDef(_, macro_def) = &item.kind && macro_def.macro_rules && ast::attr::contains_name(&item.attrs, sym::macro_export) {
                 // Only tool attributes have paths with more than one segment.
-                item.attrs.retain(|attr| attr.path().len() == 1);
+                item.attrs.retain(|attr| !matches!(&attr.kind, ast::AttrKind::Normal(normal) if normal.item.path.segments.len() > 1));
             }
             ast::mut_visit::walk_item(self, item);
         }

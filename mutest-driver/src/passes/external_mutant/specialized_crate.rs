@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use rustc_interface::interface::Result as CompilerResult;
 use rustc_session::EarlyDiagCtxt;
-use rustc_session::config::{ErrorOutputType, OutFileName, OutputFilenames, OutputType, OutputTypes};
+use rustc_session::{config::{OutFileName, OutputFilenames}, output::{ErrorOutputType, OutputType, OutputTypes}};
 
 use crate::config::{self, Config};
 use crate::passes::analysis::AnalysisPassResult;

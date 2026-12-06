@@ -72,7 +72,7 @@ fn is_macro_expn(expn: &ExpnData) -> bool {
 
         | ExpnKind::Root
         | ExpnKind::AstPass(_)
-        | ExpnKind::Desugaring(_)
+        | ExpnKind::Desugaring(..)
         => false,
     }
 }
@@ -734,11 +734,11 @@ impl<'tcx, 'op> MacroExpansionSanitizer<'tcx, 'op> {
 
                 // NOTE: Because `predicates_of` does not reveal implicit supertrait predicates, we have to append those ourselves.
                 let supertrait_clauses = ty::elaborate::supertraits(self.tcx, ty::Binder::dummy(ty::TraitRef::identity(self.tcx, trait_def_id)));
-                generic_predicates.extend(supertrait_clauses.map(|trait_ref| {
-                    ty::Unnormalized::new(self.tcx.mk_predicate(trait_ref.map_bound(|trait_ref| {
+                generic_predicates.extend(supertrait_clauses.map(|trait_ref| trait_ref.map(|trait_ref| {
+                    self.tcx.mk_predicate(trait_ref.map_bound(|trait_ref| {
                         ty::PredicateKind::Clause(ty::ClauseKind::Trait(ty::TraitClause { trait_ref, polarity: ty::ClausePolarity::Positive }))
-                    })).expect_clause())
-                }));
+                    })).expect_clause()
+                })));
 
                 (trait_def_id, generic_predicates, 0)
             }
@@ -1266,7 +1266,7 @@ impl<'tcx, 'op> MacroExpansionSanitizer<'tcx, 'op> {
     }
 
     fn attr_is_disabled(&self, attr: &ast::Attribute) -> bool {
-        matches!(attr.kind, ast::AttrKind::Generated(_))
+        matches!(attr.kind, ast::AttrKind::Generated(ref generated) if !matches!(generated, ast::GeneratedAttr::RustcMain | ast::GeneratedAttr::PreludeImport))
             || self.syntax_extensions.iter().any(|syntax_extension| syntax_extension.helper_attrs.iter().any(|&helper_attr| attr.has_name(helper_attr)))
     }
 }
@@ -1394,7 +1394,7 @@ impl<'tcx, 'op> ast::mut_visit::MutVisitor for MacroExpansionSanitizer<'tcx, 'op
                         self.visit_vis(&mut item.vis);
 
                         // FIXME: Resolutions for the prelude import path are missing; ignore.
-                        if !item.attrs.iter().any(|attr| attr.has_name(sym::prelude_import) && attr.is_word()) {
+                        if !item.attrs.iter().any(|attr| attr.has_name(sym::prelude_import)) {
                             self.sanitize_use_tree(use_tree, id, span);
                         }
                         true

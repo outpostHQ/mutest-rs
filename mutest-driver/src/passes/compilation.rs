@@ -58,11 +58,11 @@ pub fn run(config: &Config, analysis_pass: &AnalysisPassResult, specialized_exte
 
             passes::write_interface(tcx);
 
-            tcx.ensure_ok().analysis(());
+            passes::full_analysis(tcx);
 
             let outputs = tcx.output_filenames(()).clone();
             let dependencies = tcx.crates(()).iter().flat_map(|&cnum| tcx.used_crate_source(cnum).paths().cloned()).collect();
-            let linker = Linker::codegen_and_build_linker(tcx, &*compiler.codegen_backend);
+            let linker = Linker::codegen_and_build_linker(tcx, &*compiler.codegen_backend, passes::finish_and_emit_metadata(tcx));
 
             (linker, outputs, dependencies)
         });

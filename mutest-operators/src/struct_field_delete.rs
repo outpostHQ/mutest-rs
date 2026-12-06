@@ -40,7 +40,7 @@ impl<'a> Operator<'a> for StructFieldDelete {
         let Some(base_hir) = body_res.hir_expr(base) else { return Mutations::none(); };
         let ty::Adt(base_def, base_args) = typeck.expr_ty(base_hir).kind() else { return Mutations::none(); };
         let Some(copy_trait) = tcx.lang_items().copy_trait() else { return Mutations::none(); };
-        let typing_env = ty::TypingEnv::post_analysis(tcx, f_hir.owner_id.def_id);
+        let typing_env = ty::TypingEnv::post_analysis_no_rigid_aliases(tcx, f_hir.owner_id.def_id);
 
         let mut mutations = SmallVec::new();
         for (i, field) in struct_expr.fields.iter().enumerate() {

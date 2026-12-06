@@ -25,7 +25,7 @@ use rustc_data_structures::fx::FxHashSet;
 use rustc_interface::Config as CompilerConfig;
 use rustc_session::EarlyDiagCtxt;
 use rustc_structures::CrateType;
-use rustc_session::config::{ErrorOutputType, Input};
+use rustc_session::{config::Input, output::ErrorOutputType};
 use rustc_span::fatal_error::FatalError;
 
 struct DefaultCallbacks;
@@ -170,7 +170,7 @@ fn write_replay_result(result_path: Option<PathBuf>, run: mutest_driver::RunResu
     let result = replay::ResultRecord {
         analysis,
         compilation_duration: run.compilation_pass.as_ref().map(|pass| pass.duration),
-        metadata: run.compilation_pass.as_ref().map(|pass| pass.outputs.path(rustc_session::config::OutputType::Metadata).as_path().to_owned()),
+        metadata: run.compilation_pass.as_ref().map(|pass| pass.outputs.path(rustc_session::output::OutputType::Metadata).as_path().to_owned()),
         dependencies: run.compilation_pass.map(|pass| pass.dependencies).unwrap_or_default(),
     };
     replay::write(&result_path, &result).unwrap_or_else(|error| early_dcx.early_fatal(error));

@@ -7,8 +7,8 @@ use rustc_interface::Config as CompilerConfig;
 use rustc_interface::interface::Result as CompilerResult;
 use rustc_lint_defs::Level as LintLevel;
 use rustc_middle::ty::TyCtxt;
-use rustc_session::config::{OptLevel, OutputFilenames, OutputType};
-use rustc_session::output::filename_for_input;
+use rustc_session::config::{OptLevel, OutputFilenames};
+use rustc_session::output::{OutputType, filename_for_input};
 use rustc_span::def_id::LOCAL_CRATE;
 
 use crate::passes::base_compiler_config_from_parts;
@@ -74,12 +74,12 @@ pub fn compile_recompilable_dep_crate(compiler_config: &CompilerConfig, args: &[
 
             passes::write_interface(tcx);
 
-            tcx.ensure_ok().analysis(());
+            passes::full_analysis(tcx);
 
             let outputs = tcx.output_filenames(()).clone();
             let record = invocation::capture(tcx, args).unwrap_or_else(|error| tcx.dcx().fatal(error));
             let artifacts = artifact_paths(tcx, &outputs);
-            let linker = Linker::codegen_and_build_linker(tcx, &*compiler.codegen_backend);
+            let linker = Linker::codegen_and_build_linker(tcx, &*compiler.codegen_backend, passes::finish_and_emit_metadata(tcx));
 
             (linker, outputs, record, artifacts)
         });

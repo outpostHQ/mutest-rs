@@ -14,6 +14,7 @@
 
 #![allow(unused)]
 
+use std::convert::TryFrom;
 use std::ops::{Bound, Range, RangeBounds};
 
 macro m() {
@@ -56,3 +57,13 @@ macro m() {
 }
 
 m!();
+
+// TEST: Use inferred generics even if the path already has a qualified self type.
+macro qself() {
+    let _ = <[Vec<u32>; 12]>::try_from(vec![vec![]; 12]).unwrap();
+}
+
+#[test]
+fn test() {
+    qself!();
+}

@@ -304,7 +304,7 @@ pub fn run(config: &mut Config) -> CompilerResult<Option<AnalysisPassResult>> {
                 if opts.verbosity >= 1 { println!(); }
             }
 
-            tcx.ensure_ok().analysis(());
+            passes::full_analysis(tcx);
 
             let crate_res = mutest_emit::analysis::res::CrateResolutions::from_post_analysis_tcx(tcx);
 

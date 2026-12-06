@@ -17,7 +17,7 @@ pub fn impls_trait<'tcx>(tcx: TyCtxt<'tcx>, body_def_id: hir::LocalDefId, ty: Ty
 }
 
 pub fn impl_assoc_ty<'tcx>(tcx: TyCtxt<'tcx>, caller_def_id: hir::LocalDefId, ty: Ty<'tcx>, trait_def_id: hir::DefId, args: Vec<ty::GenericArg<'tcx>>, assoc_ty: Symbol) -> Option<Ty<'tcx>> {
-    let typing_env = ty::TypingEnv::post_analysis(tcx, caller_def_id);
+    let typing_env = ty::TypingEnv::post_analysis_no_rigid_aliases(tcx, caller_def_id);
 
     tcx.associated_items(trait_def_id)
         .find_by_ident_and_kind(tcx, Ident::new(assoc_ty, DUMMY_SP), ty::AssocTag::Type, trait_def_id)

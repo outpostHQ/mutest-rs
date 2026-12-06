@@ -329,7 +329,7 @@ pub fn mir_callees<'tcx>(tcx: TyCtxt<'tcx>, body_mir: &'tcx mir::Body<'tcx>, gen
 
     body_mir.basic_blocks.iter()
         .filter_map(move |basic_block| {
-            let terminator = basic_block.terminator();
+            let terminator = &basic_block.terminator;
             let mir::TerminatorKind::Call { func, args: call_args, .. } = &terminator.kind else { return None; };
 
             let ty = func.ty(&body_mir.local_decls, tcx);
@@ -347,7 +347,7 @@ pub fn mir_callees<'tcx>(tcx: TyCtxt<'tcx>, body_mir: &'tcx mir::Body<'tcx>, gen
 
             match ty.kind() {
                 &ty::TyKind::FnDef(mut def_id, mut generic_args) => {
-                    if tcx.is_intrinsic(def_id, sym::const_eval_select) {
+                    if tcx.is_rustc_intrinsic(def_id, sym::const_eval_select) {
                         let func = &call_args[2].node;
                         let ty = func.ty(&body_mir.local_decls, tcx);
                         let &ty::TyKind::FnDef(inner_def_id, inner_generic_args) = ty.kind() else { return None; };
