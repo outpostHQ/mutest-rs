@@ -30,9 +30,7 @@ case $(uname -s) in
 esac
 
 # In GitHub Actions, each line is also an annotation of the run.
-say() {
-    if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::$1::$2"; else echo "$1: $2" >&2; fi
-}
+say() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::$1::$2"; else echo "$1: $2" >&2; fi; }
 
 # Each evaluated test harness must detect mutations, and a skipped one is an integration test that links no mutant crate.
 sound='.failed_builds == [] and any(.harnesses[]; .outcome.result == "evaluated")
@@ -72,17 +70,18 @@ analyze() {
 }
 
 run_crate() {
-    local crate=$1 row release repo rev systems build_args analysis_args
+    local crate=$1 dir=$root/target/corpus/$1 row release repo rev systems build_args analysis_args
     row=$(awk -F '|' -v crate="$crate" '$1 == crate' <<< "$corpus")
     if [ -z "$row" ]; then say error "the corpus holds no crate \`$crate\`"; return 1; fi
     IFS='|' read -r _ release repo rev systems build_args analysis_args <<< "$row"
-    if [ -n "$systems" ] && [[ ",$systems," != *",$system,"* ]]; then
-        say error "$crate builds only on $systems"
-        return 1
-    fi
-    local dir=$root/target/corpus/$crate
+    [ -z "$systems" ] || [[ ",$systems," == *",$system,"* ]] || { say error "$crate builds only on $systems"; return 1; }
     echo "corpus: $crate $release ($repo $rev)" >&2
     fetch "$dir" "$repo" "$rev" || { say error "cannot fetch $repo $rev"; return 1; }
+    # With no Cargo.lock, only a package with no version past the minimum publish age (older ones yanked) takes a newer one.
+    [ -f "$dir/Cargo.lock" ] || (cd "$dir" && cargo generate-lockfile -q 2> /dev/null) || (cd "$dir" && CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo generate-lockfile 2>&1) |
+        sed -n 's/^ *Adding \([^ ]*\) v\([^ ]*\) (published .*/\1@\2/p' | while read -r pkg; do
+        (cd "$dir" && { cargo update -q -p "$pkg" || ! cargo pkgid -q "$pkg"; } > /dev/null 2>&1) || say warning "$crate takes $pkg: it has no version past the minimum publish age"
+    done
     # shellcheck disable=SC2086 # The arguments split into words.
     (cd "$dir" && "$cargo_mutest" mutest run --no-run $build_args) || { say error "$crate: the mutated test harness did not build"; return 1; }
     # shellcheck disable=SC2086
