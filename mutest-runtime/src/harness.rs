@@ -435,8 +435,8 @@ fn run_tests(
         Mutant::Mutation(mutant) => mutant.mutation.id,
         Mutant::Batch(mutant) => mutant.batch_id,
     };
-    // One print, so the line of a mutant that runs side by side with others stays whole.
-    println!("{id_opt}ran {completed} out of {total} {descr}{lingering_opt}",
+    // One print for the line and the blank line after it, so mutants that run side by side never interleave them.
+    println!("{id_opt}ran {completed} out of {total} {descr}{lingering_opt}\n",
         id_opt = if verbosity >= 1 { format!("{id}: ") } else { String::new() },
         completed = completed_tests_count,
         total = total_tests_count,
@@ -449,7 +449,6 @@ fn run_tests(
             true => "".to_owned(),
         },
     );
-    println!();
 
     (results.into_inner(), lingering_tests)
 }
