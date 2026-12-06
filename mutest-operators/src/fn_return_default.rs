@@ -93,7 +93,7 @@ impl<'tcx> Replacements<'tcx> {
             // NOTE: `String` is a lang item rather than a diagnostic item.
             TyKind::Adt(adt_def, _) if tcx.lang_items().string() == Some(adt_def.did()) => vec![
                 Replacement::new("String::new()", expr_default(sp)),
-                Replacement::new(r#"String::from("xyzzy")"#, ast::mk::expr_call_path(sp, path::string_from(sp), thin_vec![ast::mk::expr_str(sp, "xyzzy")])),
+                Replacement::new(r#"String::from("xyzzy")"#, ast::mk::expr_call_path(sp, path::from(sp), thin_vec![ast::mk::expr_str(sp, "xyzzy")])),
             ],
             _ => self.default_value(ty),
         }
@@ -115,7 +115,7 @@ impl<'tcx> Replacements<'tcx> {
             false => vec![],
         };
         replacements.extend(self.of(args.type_at(0), depth + 1).into_iter().map(|r| {
-            Replacement::new(format!("Vec::from([{}])", r.value), ast::mk::expr_call_path(self.sp, path::vec_from(self.sp), thin_vec![ast::mk::expr_array(self.sp, thin_vec![r.expr])]))
+            Replacement::new(format!("Vec::from([{}])", r.value), ast::mk::expr_call_path(self.sp, path::from(self.sp), thin_vec![ast::mk::expr_array(self.sp, thin_vec![r.expr])]))
         }));
         replacements
     }

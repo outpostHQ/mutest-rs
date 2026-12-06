@@ -4,9 +4,14 @@
 //@ stderr: empty
 //@ mutation-operators: fn_return_default
 
+// The crate does not name `std`, so no returned value may name it.
+#![no_std]
+extern crate alloc;
+use alloc::{string::String, vec, vec::Vec};
+
 // `Result` does not implement `Default`, so its `Ok` variant is returned instead.
-fn a_result(x: u32) -> Result<u32, String> {
-    Ok(x + 1)
+fn a_result(name: &str) -> Result<String, String> {
+    Ok(String::from(name))
 }
 
 fn a_unit_result(x: u32) -> Result<(), String> {
@@ -27,11 +32,19 @@ fn a_vec(x: u32) -> Vec<u32> {
     vec![x]
 }
 
+struct NoDefault(u32);
+
+// Nothing can be returned without running the body, so the function is left alone.
+fn no_default(x: u32) -> NoDefault {
+    NoDefault(x)
+}
+
 #[test]
 fn test() {
-    assert_eq!(a_result(1).unwrap(), 2);
+    assert_eq!(a_result("a").unwrap(), "a");
     assert!(a_unit_result(1).is_ok());
     assert!(a_result_bool(3).unwrap());
     assert_eq!(an_option(1), Some(1));
     assert_eq!(a_vec(1), vec![1]);
+    assert_eq!(no_default(1).0, 1);
 }

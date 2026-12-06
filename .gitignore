@@ -47,11 +47,9 @@ Icon?
 Network Trash Folder
 Temporary Items
 .apdisk
-rustc-ice-*.txt
 lcov.info
 .chock/last-run.json
 .chock/run.lock
-.chock/verdicts.json
 .chock/last-edit
 .chock/mutest-kills.json
 ?*.chock
