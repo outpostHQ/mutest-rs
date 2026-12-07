@@ -1,6 +1,6 @@
 [advisories]
 yanked = "deny"
-
+ignore = [{ id = "RUSTSEC-2026-0649", reason = "serde_json is only a dev-dependency; its fix, 1.0.157, reaches the 14-day minimum publish age on 2026-12-21" }, { id = "RUSTSEC-2026-0650", reason = "the same as RUSTSEC-2026-0649" }]
 [licenses]
 # Your own crates are judged by your repository, not by this list; without this a project that has
 # not chosen a licence yet fails its supply-chain gate on day one.
