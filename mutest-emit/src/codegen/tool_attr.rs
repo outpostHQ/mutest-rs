@@ -1,6 +1,7 @@
+use rustc_middle::ty::TyCtxt;
 use rustc_session::Session;
 
-use crate::analysis::hir;
+use crate::analysis::{hir, res};
 use crate::codegen::ast;
 use crate::codegen::symbols::{DUMMY_SP, Ident, sym};
 
@@ -34,17 +35,19 @@ pub fn register(sess: &Session, krate: &mut ast::Crate) {
     krate.attrs.push(feature_super_let_attr);
 }
 
-pub fn ignore<'tcx, I>(attrs: I) -> bool
-where
-    I: IntoIterator<Item = &'tcx hir::Attribute>,
-{
+pub fn ignore<'tcx>(attrs: impl IntoIterator<Item = &'tcx hir::Attribute>) -> bool {
     attrs.into_iter().any(|attr| hir::attr::is_word_attr(attr, Some(sym::mutest), sym::ignore))
 }
 
-pub fn skip<'tcx, I>(attrs: I) -> bool
-where
-    I: IntoIterator<Item = &'tcx hir::Attribute>,
-{
+/// Whether mutations skip the expression and its parts: it is `#[mutest::ignore]`d, or a call of std that only sizes an
+/// allocation, such as `Vec::with_capacity(n)` or `v.reserve(n)`, as no test can detect a mutation in it.
+pub fn ignore_expr<'tcx>(tcx: TyCtxt<'tcx>, expr: &'tcx hir::Expr<'tcx>) -> bool {
+    let sizing: &[&str] = match expr.kind { hir::ExprKind::Call(_, [_]) => &["with_capacity"], hir::ExprKind::MethodCall(_, _, [_], _) => &["reserve", "reserve_exact", "shrink_to"], _ => &[] };
+    let sizes = |(callee, _): (hir::DefId, _)| matches!(tcx.crate_name(callee.krate), sym::alloc | sym::std) && sizing.contains(&tcx.item_name(callee).as_str());
+    ignore(tcx.hir_attrs(expr.hir_id)) || (!sizing.is_empty() && res::callee(tcx.typeck(expr.hir_id.owner.def_id), expr).is_some_and(sizes))
+}
+
+pub fn skip<'tcx>(attrs: impl IntoIterator<Item = &'tcx hir::Attribute>) -> bool {
     attrs.into_iter().any(|attr| hir::attr::is_word_attr(attr, Some(sym::mutest), sym::skip))
 }
 

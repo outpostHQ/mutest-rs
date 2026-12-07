@@ -1,4 +1,4 @@
-[call_delete] delete call to `f::g` and replace it with `Default::default()` in f at tests/ui/mutation/ops/call_ignore/call_delete/replace_calls_with_default.rs:25:13: 25:18
+[call_delete] delete call to `f::with_capacity` and replace it with `Default::default()` in f at tests/ui/mutation/ops/call_ignore/call_delete/replace_calls_with_default.rs:25:14: 25:31
   <-(0)- test
 
 [call_delete] delete call to `f::h` and replace it with `Default::default()` in f at tests/ui/mutation/ops/call_ignore/call_delete/replace_calls_with_default.rs:31:13: 31:21

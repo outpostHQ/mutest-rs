@@ -106,7 +106,7 @@ Each mutated function keeps its original code beside the code that holds its mut
 
 ### What mutest-rs mutates
 
-mutest-rs mutates a function only if a test can call it. The call graph starts from each test, and follows:
+mutest-rs mutates a function only if a test can call it. It never mutates a call of the standard library that only sizes an allocation, such as `Vec::with_capacity(n)` or `v.reserve(n)`, as no test can detect such a mutation. The call graph starts from each test, and follows:
 
 * direct calls, and calls through generic functions after monomorphization;
 * calls through `dyn Trait` objects, which reach each method of the vtables built for the trait;

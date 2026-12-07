@@ -18,11 +18,11 @@ impl<T: Default> Default for S<T> {
 }
 
 fn f() {
-    fn g(_: ()) -> S<usize> {
+    fn with_capacity(_: ()) -> S<usize> {
         S { v: 0, t: 1 }
     }
 
-    let _ = g(());
+    let _ = (with_capacity(()), String::with_capacity(h(1_usize).v));
 
     fn h<T>(t: T) -> S<T> {
         S { v: 0, t }

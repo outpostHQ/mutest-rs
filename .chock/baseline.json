@@ -553,7 +553,7 @@
       "tests/ui/mutation/ops/relational_op_invert/invert_relational_checks.rs": 5
     },
     "lines": {
-      "total": 57654
+      "total": 57650
     },
     "manifest": {},
     "modcheck": {},

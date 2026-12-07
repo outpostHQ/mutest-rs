@@ -533,7 +533,7 @@ impl<'tcx, 'ast, 'op, 'trg, 'm> ast::visit::Visitor<'ast> for MutationCollector<
         };
 
         if !is_local_span(self.tcx.sess.source_map(), expr.span) { return; };
-        if tool_attr::ignore(self.tcx.hir_attrs(expr_hir.hir_id)) { return; }
+        if tool_attr::ignore_expr(self.tcx, expr_hir) { return; }
 
         // FIXME: Nested function bodies are currently not represented in `MutLoc`, so we skip them for now to
         //        avoid generating leaking, malformed mutations.

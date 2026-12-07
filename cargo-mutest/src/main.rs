@@ -582,13 +582,6 @@ fn is_harness_internal_var(var: &OsStr) -> bool {
     var.as_encoded_bytes().starts_with(b"__MUTEST_")
 }
 
-/// A test that runs `cargo mutest` must not pass its own harness's variables on to this run.
-fn remove_harness_internal_vars(cmd: &mut Command) {
-    for (var, _) in env::vars_os().filter(|(var, _)| is_harness_internal_var(var)) {
-        cmd.env_remove(var);
-    }
-}
-
 #[test]
 fn a_harness_s_own_variables_are_kept_from_cargo() {
     let vars = ["__MUTEST_RUN_AS_LIBTEST", "MUTEST_EXIT_CODE_LOG", "PATH", "__MUTEST_JOURNAL"];
@@ -645,7 +638,7 @@ fn run_cargo_with_mutest_driver(cargo_invocation: &CargoInvocation, matches: &cl
     if !no_build { mutest_driver_outputs.push("test-bin") }
 
     let mut cmd = cargo_command_base();
-    remove_harness_internal_vars(&mut cmd);
+    env::vars_os().filter(|(var, _)| is_harness_internal_var(var)).for_each(|(var, _)| { cmd.env_remove(var); }); // A test that runs `cargo mutest` keeps its harness's variables to itself.
 
     let embedded = unstable_flags.contains(&"embedded");
     if embedded {
