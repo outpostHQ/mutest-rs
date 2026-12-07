@@ -6,7 +6,7 @@ use rustc_feature::UnstableFeatures;
 use rustc_interface::{Linker, create_and_enter_global_ctxt, passes, run_compiler};
 use rustc_interface::interface::Result as CompilerResult;
 use rustc_lint_defs::Level as LintLevel;
-use rustc_session::config::{Input, OutputFilenames};
+use rustc_session::config::{Input, OptLevel, OutputFilenames};
 
 use crate::config::Config;
 use crate::inject::{inject_runtime_crate_and_deps, inject_test_crate_shim_if_no_target_std};
@@ -34,6 +34,8 @@ pub fn run(config: &Config, analysis_pass: &AnalysisPassResult, specialized_exte
     compiler_config.opts.unstable_features = UnstableFeatures::Allow;
     // Disable lints on generated crate code.
     compiler_config.opts.lint_cap = Some(LintLevel::Allow);
+    // NOTE: From `opt-level=1`, the substitutions of a function share stack slots; debug assertions and overflow checks keep the profile's values.
+    compiler_config.opts.optimize = Some(compiler_config.opts.optimize).filter(|&level| level != OptLevel::No).unwrap_or(OptLevel::Less);
 
     // NOTE: We need to inject a shim for the `test` crate if no `std` is available for the target.
     if config.opts.crate_kind.provides_tests() {

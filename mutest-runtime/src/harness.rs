@@ -71,7 +71,7 @@ impl<S: SubstMap> ActiveMutantHandle<S> {
     /// # Safety
     ///
     /// The substitution location index must be valid for the active substitution map.
-    /// The index is checked anyway, as `get_unchecked` costs several calls in unoptimized builds.
+    /// The index is checked anyway: the check costs little, and it stops a wrong index in generated code.
     #[inline(always)]
     pub unsafe fn subst_at_unchecked(self: &'static Self, subst_loc_idx: SubstLocIdx) -> Option<SubstMeta> {
         self.subst_at(subst_loc_idx)
@@ -1197,12 +1197,8 @@ pub fn mutest_main_static(test_suite: TestSuite<'_>, meta_mutant: &'static MetaM
     test_runner::inherit_test_thread_state(); test_runner::dispatch_subprocess_owner();
     let TestSuite::Tests(tests, external_tests_extra) = test_suite;
     let (test_name, runner_pid, list) = (env::var(test_runner::TEST_SUBPROCESS_INVOCATION), env::var_os(test_runner::TEST_RUNNER_PID_VAR), env::var_os(test_runner::TESTS_OF_CHILD_VAR));
-    // SAFETY: No other thread is running, so each thread that names no stack size gets `RUST_MIN_STACK`, or 64 MiB.
-    // NOTE: An unoptimized frame keeps the locals of each substitution of its function: many times the 2 MiB of libtest.
-    unsafe {
-        env::set_var("RUST_MIN_STACK", env::var_os("RUST_MIN_STACK").unwrap_or_else(|| "67108864".into()));
-        env::remove_var(test_runner::TEST_SUBPROCESS_INVOCATION); env::remove_var(test_runner::TEST_RUNNER_PID_VAR); env::remove_var(test_runner::TESTS_OF_CHILD_VAR);
-    }
+    // SAFETY: No other thread is running.
+    unsafe { env::remove_var(test_runner::TEST_SUBPROCESS_INVOCATION); env::remove_var(test_runner::TEST_RUNNER_PID_VAR); env::remove_var(test_runner::TESTS_OF_CHILD_VAR); }
     if let Ok(test_name) = test_name {
         crate::supervisor::end_with_runner(runner_pid);
         let (tests, report) = test_runner::tests_of_child(tests, &test_name, list);
