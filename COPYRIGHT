@@ -1,1 +1,4 @@
 Copyright (c) Zalán Bálint Lévai
+Copyright (c) 2026 Outpost, for the changes of the fork at https://github.com/outpostHQ/mutest-rs
+
+The fork changes files of upstream mutest-rs (https://github.com/zalanlevai/mutest-rs); its git history records each change.

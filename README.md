@@ -1,14 +1,23 @@
 # mutest-rs &mdash; Mutation testing tools for Rust
 
-[![Docs](https://img.shields.io/badge/mutest.rs-black?logo=mdbook)](https://mutest.rs)
+[![Upstream docs](https://img.shields.io/badge/upstream_docs-mutest.rs-black?logo=mdbook)](https://mutest.rs)
 [![DOI 10.1109/ICST57152.2023.00014](https://img.shields.io/badge/10.1109%2FICST57152.2023.00014-black?logo=DOI)](https://doi.org/10.1109/ICST57152.2023.00014)
 
-Generate and analyze runtime-swappable code mutants of Rust programs using a dynamic set of abstract mutation operators. For more information, see [the mutest-rs book](https://mutest.rs).
+Generate and analyze runtime-swappable code mutants of Rust programs using a dynamic set of abstract mutation operators.
 
 ![Output of mutest-rs](docs/res/output.png)
 
-> [!NOTE]
-> mutest-rs is primarily a research tool, but is an extremely capable mutation testing tool for all use cases. It was originally developed for my ongoing PhD work.
+## This fork
+
+Zalán Bálint Lévai created mutest-rs at [zalanlevai/mutest-rs](https://github.com/zalanlevai/mutest-rs) for PhD research; to cite it, use the paper above. Outpost maintains this fork, and takes upstream changes only after a review. The [upstream book](https://mutest.rs) does not describe what the fork adds:
+
+* a newer nightly (see [`rust-toolchain.toml`](rust-toolchain.toml)), and five more mutation operators;
+* the [exit codes](#exit-codes) of cargo-mutants, a JSON summary of each run, and a rerun that confirms short timeouts;
+* the end of the processes that tests leave running, on each [platform](#platforms);
+* a call graph through function pointers, closures, shims and `const fn`, and [`--print unreached`](#what-mutest-rs-mutates);
+* every quality gate (`chock run`) on Linux, macOS and Windows, and a corpus of 38 crates in CI.
+
+Report a bug of the fork at [outpostHQ/mutest-rs](https://github.com/outpostHQ/mutest-rs/issues), not upstream.
 
 ## Mutation Operators
 
@@ -211,6 +220,4 @@ Run the unit tests and the UI tests with `bin/test`, and every gate with `chock 
 
 ## License
 
-The mutest-rs project is dual-licensed under Apache 2.0 and MIT terms.
-
-See [LICENSE-APACHE](LICENSE-APACHE), [LICENSE-MIT](LICENSE-MIT), and [COPYRIGHT](COPYRIGHT) for details.
+mutest-rs and this fork are dual-licensed under Apache 2.0 and MIT terms: you can use either. Zalán Bálint Lévai holds the copyright of the original code, and Outpost holds the copyright of the fork's changes. See [LICENSE-APACHE](LICENSE-APACHE), [LICENSE-MIT](LICENSE-MIT), and [COPYRIGHT](COPYRIGHT).

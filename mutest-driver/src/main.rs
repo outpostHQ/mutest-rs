@@ -147,7 +147,7 @@ const UNSTABLE_OPTIONS: &[UnstableOption] = mutest_driver_cli::extend_const_slic
     // No mutest-driver-specific unstable options at the moment.
 ]);
 
-const BUG_REPORT_URL: &str = "https://github.com/zalanlevai/mutest-rs/issues/new";
+const BUG_REPORT_URL: &str = "https://github.com/outpostHQ/mutest-rs/issues/new";
 
 /// Runs `f`, recording a failure of one of the mutation run's own builds, so that the other drivers of the run stop.
 fn run_recording_build_failure(label: &str, owned_by_run: bool, f: impl FnOnce()) -> process::ExitCode {
