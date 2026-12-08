@@ -51,6 +51,8 @@ mod supervisor;
 pub use supervisor::{adopt_orphans, children};
 
 pub use test_runner::is_test_thread_active;
+mod loop_limit;
+pub use loop_limit::{LoopRecord, loop_goes_on};
 
 #[doc(hidden)]
 pub const PROGRESS_PROTOCOL_VERSION: u32 = 1;

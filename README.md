@@ -12,7 +12,7 @@ Generate and analyze runtime-swappable code mutants of Rust programs using a dyn
 Zalán Bálint Lévai created mutest-rs at [zalanlevai/mutest-rs](https://github.com/zalanlevai/mutest-rs) for PhD research; to cite it, use the paper above. Outpost maintains this fork, and takes upstream changes only after a review. The [upstream book](https://mutest.rs) does not describe what the fork adds:
 
 * a newer nightly (see [`rust-toolchain.toml`](rust-toolchain.toml)), and five more mutation operators;
-* the [exit codes](#exit-codes) of cargo-mutants, a JSON summary of each run, and a rerun that confirms short timeouts;
+* the [exit codes](#exit-codes) of cargo-mutants, a JSON summary of each run, a rerun that confirms short timeouts, and a loop limit;
 * the end of the processes that tests leave running, on each [platform](#platforms);
 * a call graph through function pointers, closures, shims and `const fn`, and [`--print unreached`](#what-mutest-rs-mutates);
 * every quality gate (`chock run`) on Linux, macOS and Windows, and a corpus of 38 crates in CI.
@@ -98,7 +98,7 @@ See `--help` for more options and subcommands.
 
 A run of several test harnesses exits with the most severe of these codes, in the order 101, 1, 4, 3, 2, 0. With `--simulate`, it exits 0 if the tests catch the mutation and 2 if they miss it.
 
-The time limit of a test is five times its time in the reference run, but at least one second more than that time. A loaded machine can make a test pass a limit under 20 seconds, so a mutation that times out only within such limits runs again after the analysis, alone and one test at a time. Each test with such a limit then gets ten seconds more. The result of this rerun is the result of the mutation, and the line `timeouts confirmed: R re-run alone; D detected, U undetected, C crashed, T timed out again` counts the reruns. A timeout within a limit of 20 seconds or more is final.
+The time limit of a test is five times its time in the reference run, but at least one second more than that time. A loaded machine can make a test pass a limit under 20 seconds, so a mutation that times out only within such limits runs again after the analysis, alone and one test at a time. Each test with such a limit then gets ten seconds more. The result of this rerun is the result of the mutation, and the line `timeouts confirmed: R re-run alone; D detected, U undetected, C crashed, T timed out again` counts the reruns. A timeout within a limit of 20 seconds or more is final. A loop of mutated code also times out once one run of it passes a hundred times its longest run in the reference run, and 2^24 iterations more, so an endless loop stops before it fills the memory.
 
 A test crashes when a mutation makes it end its process, such as by a panic that cannot unwind. The tests after it still run, and the mutation counts as detected once one of them fails. A mutation counts as crashed only if a test crashes and no test fails. The score leaves out the mutations that crashed or timed out.
 

@@ -27,7 +27,8 @@ fn loops_until_cancelled() {
     let _guard = ReachesSubstWhileUnwinding;
 
     loop {
-        // NOTE: With a mutation swapping `true` to `false`, this loop never ends, leading to a timeout.
+        // NOTE: The mutation of `true` makes the loop endless; the sleep keeps it under the loop limit until the timeout.
+        std::thread::sleep(std::time::Duration::from_millis(1));
         if true {
             break;
         }

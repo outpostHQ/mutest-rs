@@ -149,9 +149,7 @@ fn cargo_command_base() -> Command {
 
 fn main() {
     let mut args = env::args().collect::<Vec<_>>();
-    // NOTE: We determine whether we are
-    //       invoked through Cargo as a subcommand (`cargo mutest`) or as a standalone command (`cargo-mutest`)
-    //       based on Cargo's behavior of inserting the subcommand name after the binary path for external subcommands,
+    // NOTE: Cargo puts the name of an external subcommand after the binary path, so `cargo mutest` differs from `cargo-mutest`;
     //       see https://doc.rust-lang.org/cargo/reference/external-tools.html#custom-subcommands.
     let bin_name = match args.get(1).map(String::as_str) == Some("mutest") {
         true => {
@@ -683,10 +681,8 @@ fn run_cargo_with_mutest_driver(cargo_invocation: &CargoInvocation, matches: &cl
             }
         }
 
-        // Override test bin runner for the target, replacing it with our embedded mutation runtime host driver,
-        // which flashes the test binary and drives the mutation evaluation on embedded targets.
-        // NOTE: This must be specified for the specific target triple,
-        //       as those override any `cfg(true)` specifications.
+        // The runner of the test binary is the embedded host driver, which flashes the binary and drives the evaluation.
+        // NOTE: It is set for the target triple, as a triple overrides any `cfg(true)` setting.
         cmd.arg("--config");
         cmd.arg(format!("target.{target}.runner=\"{}\"", runner_path.display()));
     }
@@ -700,10 +696,8 @@ fn run_cargo_with_mutest_driver(cargo_invocation: &CargoInvocation, matches: &cl
     if let Some(color) = matches.get_one::<String>("color") {
         strip_arg(&mut mutest_args, true, None, Some("color"));
         if color == "never" {
-            // HACK: Indicate to mutest-driver that the explicit `--color=never` flag was passed.
-            // NOTE: This is needed because Cargo always captures colored output, and
-            //       the Cargo --color flag only controls whether the coloring is stripped before final output.
-            //       This is also required for users because Cargo's rustc invocations disallow using RUSTFLAGS="--color=never".
+            // HACK: Tells mutest-driver of an explicit `--color=never`: Cargo captures colored output and only strips the
+            //       colors at the end, and its rustc invocations refuse RUSTFLAGS="--color=never".
             cmd.env("MUTEST_CARGO_EXPLICIT_NO_COLOR", "1");
         }
     }
@@ -719,13 +713,8 @@ fn run_cargo_with_mutest_driver(cargo_invocation: &CargoInvocation, matches: &cl
 
     // Explicitly specify supported targets if none was selected.
     if cargo_invocation.explicit_targetings_count == 0 {
-        // NOTE: We specifically do not target the following:
-        //       * `--bench`/`--benches`: Benchmarks, for two reasons.
-        //         First, the `#[bench]` attribute is currently a nightly-only feature.
-        //         Second, the semantics of running benchmarks under mutation testing
-        //         are not fully clear.
-        //       * `--doc`: Documentation tests, as they require a completely different
-        //         compilation and evaluation strategy that we do not currently support.
+        // NOTE: Not benchmarks (`#[bench]` is nightly-only, and benchmarks under mutation have no clear meaning), and not
+        //       doctests (`--doc`), which need a compilation and evaluation that are not supported.
         cmd.args(cargo_invocation.selects_library.then_some("--lib"));
         cmd.args(["--bins", "--examples", "--tests"]);
     }

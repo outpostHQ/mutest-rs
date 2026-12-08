@@ -104,6 +104,7 @@ pub enum TestResult {
 
 const TR_OK: i32 = 50;
 const TR_FAILED: i32 = 51;
+const TR_TIMED_OUT: i32 = 52;
 
 impl TestResult {
     pub fn from_task<'a>(
@@ -150,16 +151,16 @@ impl TestResult {
             _ => TestResult::Failed,
         };
 
-        if result != TestResult::Ok { return result; }
-
-        if let (Some(test_timeout), Some(task_time)) = (test_timeout, task_exec_time) {
-            if task_time > test_timeout {
-                return TestResult::TimedOut;
-            }
-        }
-
-        result
+        result.within(test_timeout, task_exec_time)
     }
+
+    /// A test that passed after its timeout has timed out.
+    pub(crate) fn within(self, test_timeout: Option<Duration>, task_exec_time: Option<Duration>) -> Self {
+        if self == TestResult::Ok && test_timeout.zip(task_exec_time).is_some_and(|(timeout, time)| time > timeout) { TestResult::TimedOut } else { self }
+    }
+
+    /// The exit code of a child process that ends with the result.
+    fn exit_code(&self) -> i32 { match self { TestResult::Ok => TR_OK, TestResult::TimedOut => TR_TIMED_OUT, _ => TR_FAILED } }
 
     pub fn from_exit_status(
         exit_status: process::ExitStatus,
@@ -180,18 +181,11 @@ impl TestResult {
         let result = match exit_code {
             TR_OK => TestResult::Ok,
             TR_FAILED => TestResult::Failed,
+            TR_TIMED_OUT => TestResult::TimedOut,
             _ => TestResult::CrashedMsg(format!("got unexpected exit code {exit_code}")),
         };
 
-        if result != TestResult::Ok { return result; }
-
-        if let (Some(test_timeout), Some(task_time)) = (test_timeout, task_exec_time) {
-            if task_time > test_timeout {
-                return TestResult::TimedOut;
-            }
-        }
-
-        result
+        result.within(test_timeout, task_exec_time)
     }
 }
 
@@ -228,12 +222,23 @@ thread_local! {
 /// The abandoned signals that some thread still holds; while there are none, no thread reads its signal.
 static ABANDONED_SIGNALS: AtomicUsize = AtomicUsize::new(0);
 
-/// The signal of an in-process test, cleared when the run gives the test up. The test thread and each thread
-/// that it starts hold it, so its count stays until the last of them ends.
+/// The signal of a test, cleared when the run gives the test up, and set when a thread of the test passes the loop limit.
+/// The test thread and each thread that it starts hold it, so its count stays until the last of them ends.
 #[derive(Debug)]
-pub struct ActiveSignal(AtomicBool);
+pub struct ActiveSignal(AtomicBool, AtomicBool);
 
-impl ActiveSignal { fn new() -> Arc<Self> { Arc::new(Self(AtomicBool::new(true))) } }
+impl ActiveSignal {
+    pub(crate) fn new() -> Arc<Self> { Arc::new(Self(AtomicBool::new(true), AtomicBool::new(false))) }
+
+    /// The result of the test: timed out where a thread of it passed the loop limit, else as its outcome tells.
+    pub(crate) fn result(&self, should_panic: test::ShouldPanic, outcome: &Result<(), Box<dyn Any + Send>>, timeout: Option<Duration>, exec_time: Option<Duration>) -> TestResult {
+        if self.1.load(atomic::Ordering::SeqCst) { return TestResult::TimedOut; }
+        TestResult::from_task(should_panic, outcome.as_ref().map(|_| ()).map_err(|payload| &**payload), timeout, exec_time)
+    }
+}
+
+/// Marks the test of this thread as stopped by the loop limit, as its result: a panic can reach it from another thread as any panic.
+pub(crate) fn pass_loop_limit() { with_test_thread_signal(|signal| if let Some(signal) = signal { signal.1.store(true, atomic::Ordering::SeqCst) }) }
 
 impl Drop for ActiveSignal {
     fn drop(&mut self) { if !*self.0.get_mut() { ABANDONED_SIGNALS.fetch_sub(1, atomic::Ordering::SeqCst); } }
@@ -361,36 +366,21 @@ fn run_test_in_process(
         io::set_output_capture(Some(io_buffer.clone()));
     }
 
-    let _active_signal = active_signal.map(TestThreadSignal::set);
-
-    fn fold_err<T, E>(result: Result<Result<T, E>, Box<dyn Any + Send>>) -> Result<T, Box<dyn Any + Send>>
-    where
-        E: Send + 'static,
-    {
-        match result {
-            Ok(Err(e)) => Err(Box::new(e)),
-            Ok(Ok(v)) => Ok(v),
-            Err(e) => Err(e),
-        }
-    }
+    let held = active_signal.map(TestThreadSignal::set);
 
     let start = Instant::now();
-    let result = fold_err(panic::catch_unwind(panic::AssertUnwindSafe(test_fn)));
+    let result = panic::catch_unwind(panic::AssertUnwindSafe(test_fn)).and_then(|returned| returned.map_err(|error| Box::new(error) as Box<dyn Any + Send>));
     let exec_time = start.elapsed();
 
     io::set_output_capture(None);
 
-    let test_result = match result {
-        Ok(_) => TestResult::from_task(desc.should_panic, Ok(()), test_timeout, Some(exec_time)),
-        Err(e) => TestResult::from_task(desc.should_panic, Err(e.as_ref()), test_timeout, Some(exec_time)),
-    };
+    let test_result = held.as_ref().map_or_else(ActiveSignal::new, |held| held.0.clone()).result(desc.should_panic, &result, test_timeout, Some(exec_time));
 
     let stdout = io_buffer.lock().unwrap_or_else(|e| e.into_inner()).to_vec();
     let completed_test = CompletedTest { id, desc, result: test_result, exec_time: Some(exec_time), stdout };
 
-    // Send errors will only occur if the test execution outlives the test run, closing the receiver early. This
-    // happens if the test runner was stopped early, leaving already running tests lingering until completion. This
-    // behavior is considered intended and so send errors are explicitly ignored.
+    // The send fails only where the test outlives a run that stopped early and closed the receiver; the test then
+    // lingers until it ends, as intended, so the error is ignored.
     let _ = monitor_ch.send(MonitorMessage::Completed(completed_test));
 }
 
@@ -948,6 +938,18 @@ mod abandon_tests {
     }
 
     #[test]
+    fn a_test_that_a_loop_limit_stops_times_out() {
+        let mut results = Vec::new();
+        // NOTE: A test with a timeout has a signal, as every test of a mutation has.
+        let limit = Test { timeout: Some(Duration::from_secs(60)), ..named_test("limit", || crate::loop_limit::stop(1)) };
+        run_tests_with_concurrency(vec![limit], |event, _| -> Result<Flow, ()> {
+            if let TestEvent::Result(test) = event { results.push(test.result); }
+            Ok(Flow::Continue)
+        }, TestRunStrategy::InProcess(None), false, 1).unwrap();
+        assert_eq!(results, [TestResult::TimedOut]);
+    }
+
+    #[test]
     fn a_run_stopped_early_abandons_the_tests_it_leaves_running() {
         let _signals = SIGNALS.lock().unwrap_or_else(PoisonError::into_inner);
         let blocks = || {
@@ -1129,15 +1131,21 @@ pub(crate) mod tests {
         assert!(!left.exists() && own.0.exists());
     }
 
+    type Fixture = fn() -> Result<(), String>;
+
     /// The body of a fixture test that a child process runs; a crash or a hang ends the child before it writes coverage.
-    pub(super) fn fixture_fn(name: &str) -> fn() -> Result<(), String> {
-        match name {
-            "fail" => || Err("fails".to_owned()),
-            "crash" => || process::exit(3),
-            "should-panic" => || panic!("expected"),
-            "hang" => || loop { thread::park(); },
-            _ => || Ok(()),
-        }
+    pub(super) fn fixture_fn(name: &str) -> Fixture {
+        let fixtures: [(&str, Fixture); 5] = [("fail", || Err("fails".to_owned())), ("crash", || process::exit(3)),
+            ("should-panic", || panic!("expected")), ("hang", || loop { thread::park(); }), ("limit", || crate::loop_limit::stop(1))];
+        fixtures.into_iter().find(|&(fixture, _)| fixture == name).unwrap_or(("", || Ok(()))).1
+    }
+
+    #[test]
+    fn a_child_ends_with_the_exit_code_of_its_result() {
+        use std::os::unix::process::ExitStatusExt;
+        let results = [TestResult::Ok, TestResult::Failed, TestResult::TimedOut];
+        assert_eq!(results.clone().map(|result| result.exit_code()), [TR_OK, TR_FAILED, TR_TIMED_OUT]);
+        assert_eq!([12800, 13056, 13312].map(|status| TestResult::from_exit_status(process::ExitStatus::from_raw(status), None, None)), results);
     }
 
     pub(super) fn descriptor(timeout: Option<Duration>) -> Test {

@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::iter;
 use std::panic;
 use std::path::PathBuf;
 use std::process::{self, Command};
@@ -35,7 +36,8 @@ pub(super) struct Child {
 impl Child {
     pub(super) fn spawn(cmd_hook: Arc<dyn Fn(&mut Command) + Send + Sync>, tests: &[(test::TestId, &test::TestName)], no_capture: bool) -> io::Result<Self> {
         let list = env::temp_dir().join(format!("mutest-{}-{}.tests", process::id(), NEXT_LIST.fetch_add(1, atomic::Ordering::Relaxed)));
-        fs::write(&list, tests.iter().map(|(_, name)| name.as_slice()).collect::<Vec<_>>().join("\n"))?;
+        let names = tests.iter().map(|(_, name)| name.as_slice());
+        fs::write(&list, iter::once(crate::loop_limit::recorded().unwrap_or_default().as_str()).chain(names).collect::<Vec<_>>().join("\n"))?;
         let report = fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(list.with_extension("passed"))?;
         let (control_tx, control_rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
@@ -102,28 +104,23 @@ impl Child {
     /// The pass that the child reported for the test, if any, and whether the child still runs or has exited with the result of a later test.
     fn pass_result(&mut self, timeout: Option<Duration>) -> Option<Ran> {
         let exec_time = self.passed.pop_front()?;
-        Some((within(exec_time, timeout), exec_time, Vec::new(), !self.done || self.exited.is_some()))
+        Some((TestResult::Ok.within(timeout, Some(exec_time)), exec_time, Vec::new(), !self.done || self.exited.is_some()))
     }
 
     /// The exit of the child, as the result of the test that did not report a pass.
     fn exit_result(&mut self, timeout: Option<Duration>, started: Instant) -> Ran {
         let (result, output) = self.exit_output();
         let exec_time = started.elapsed();
-        (if result == TestResult::Ok { within(exec_time, timeout) } else { result }, exec_time, output, false)
+        (result.within(timeout, Some(exec_time)), exec_time, output, false)
     }
 
     /// Kills the child of a test past its timeout; the test can pass just before the child is killed.
     fn kill_timed_out(&mut self, timeout: Option<Duration>, started: Instant) -> Ran {
         self.stop();
         let output = self.exit_output().1;
-        let (result, exec_time) = self.passed.pop_front().map_or((TestResult::TimedOut, started.elapsed()), |exec_time| (within(exec_time, timeout), exec_time));
+        let (result, exec_time) = self.passed.pop_front().map_or((TestResult::TimedOut, started.elapsed()), |exec_time| (TestResult::Ok.within(timeout, Some(exec_time)), exec_time));
         (result, exec_time, output, false)
     }
-}
-
-/// A test that passed after its timeout has timed out.
-fn within(exec_time: Duration, timeout: Option<Duration>) -> TestResult {
-    if timeout.is_some_and(|timeout| exec_time > timeout) { TestResult::TimedOut } else { TestResult::Ok }
 }
 
 impl Drop for Child {

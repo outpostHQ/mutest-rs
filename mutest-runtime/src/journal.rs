@@ -68,10 +68,11 @@ enum Record {
         isolate: Vec<u32>,
     },
     /// The name, the duration in nanoseconds, and whether it is ignored, of each test of the reference run,
-    /// and the names of the tests that fail when they run again in one process.
+    /// the names of the tests that fail when they run again in one process, and the records of the loops.
     Profiled {
         profiled: Vec<(String, Option<u64>, bool)>,
         unrepeatable: Vec<String>,
+        loops: String,
     },
 }
 
@@ -96,7 +97,7 @@ struct Entries {
     started: BTreeSet<u32>,
     finished: BTreeMap<u32, Finished>,
     isolated: BTreeSet<u32>,
-    profile: Option<(ProfiledTests, Vec<String>)>,
+    profile: Option<(ProfiledTests, Vec<String>, String)>,
 }
 
 impl Entries {
@@ -105,8 +106,8 @@ impl Entries {
             Record::Started { started } => self.started.extend(started),
             Record::Finished { finished, result, tests, timeout_rerun } => return self.finish(finished, Finished { result, tests, timeout_rerun }),
             Record::Isolate { isolate } => self.isolated.extend(isolate),
-            Record::Profiled { profiled, unrepeatable } => {
-                self.profile.get_or_insert((profiled, unrepeatable));
+            Record::Profiled { profiled, unrepeatable, loops } => {
+                self.profile.get_or_insert((profiled, unrepeatable, loops));
             }
         }
         Ok(())
@@ -347,20 +348,23 @@ impl WorkerJournal {
     /// The duration, whether it is ignored, and whether it fails when run again, of each test in `names`, as the reference
     /// run of an earlier worker recorded them; `None` if that run did not have one of the tests.
     pub(crate) fn earlier_profile<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> Option<Vec<(Option<Duration>, bool, bool)>> {
-        let (tests, unrepeatable) = self.earlier.profile.as_ref()?;
+        let (tests, unrepeatable, _) = self.earlier.profile.as_ref()?;
         let profile = tests.iter()
             .map(|(name, nanos, ignored)| (name.as_str(), (nanos.map(Duration::from_nanos), *ignored, unrepeatable.contains(name))))
             .collect::<HashMap<_, _>>();
         names.into_iter().map(|name| profile.get(name).copied()).collect()
     }
 
-    pub(crate) fn profiled<'a>(&self, tests: impl IntoIterator<Item = (&'a str, Option<Duration>, bool, bool)>) {
+    /// The records of the loops in the reference run of an earlier worker.
+    pub(crate) fn earlier_loops(&self) -> Option<&str> { self.earlier.profile.as_ref().map(|(_, _, loops)| loops.as_str()) }
+
+    pub(crate) fn profiled<'a>(&self, tests: impl IntoIterator<Item = (&'a str, Option<Duration>, bool, bool)>, loops: &str) {
         let mut unrepeatable = Vec::new();
         let profiled = tests.into_iter()
             .inspect(|&(name, _, _, fails_again)| if fails_again { unrepeatable.push(name) })
             .map(|(name, exec_time, ignored, _)| (name, exec_time.map(|exec_time| u64::try_from(exec_time.as_nanos()).unwrap_or(u64::MAX)), ignored))
             .collect::<Vec<_>>();
-        self.append(json::Object::new().field("profiled", &profiled).field("unrepeatable", &unrepeatable));
+        self.append(json::Object::new().field("profiled", &profiled).field("unrepeatable", &unrepeatable).field("loops", loops));
     }
 
     pub fn started(&self, mutation_ids: &[u32]) {
@@ -459,7 +463,7 @@ mod tests {
     fn a_restart_reuses_the_profile_of_the_reference_run() {
         let journal = Journal::create().unwrap();
         let worker_journal = WorkerJournal::open(journal.path.clone()).unwrap();
-        worker_journal.profiled([("fast", Some(Duration::from_nanos(7)), false, false), ("skipped", None, true, false), ("once", None, false, true)]);
+        worker_journal.profiled([("fast", Some(Duration::from_nanos(7)), false, false), ("skipped", None, true, false), ("once", None, false, true)], "0p3");
         assert!(journal.unfinished().unwrap().is_empty());
         assert!(journal.is_empty().unwrap());
 
@@ -467,6 +471,7 @@ mod tests {
         assert!(!restarted.resumes());
         assert_eq!(restarted.earlier_profile(["skipped", "fast", "once"]), Some(vec![(None, true, false), (Some(Duration::from_nanos(7)), false, false), (None, false, true)]));
         assert_eq!(restarted.earlier_profile(["fast", "added"]), None);
+        assert_eq!(restarted.earlier_loops(), Some("0p3"));
     }
 
     #[test]

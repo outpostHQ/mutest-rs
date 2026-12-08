@@ -47,42 +47,24 @@ where
 
 pub fn bake_mutation<'tcx, 'ent>(sp: Span, tcx: TyCtxt<'tcx>, entry_points: EntryPoints<'ent>, mutation: &Mut, unsafe_targeting: UnsafeTargeting) -> Box<ast::Expr> {
     ast::mk::expr_struct(sp, ast::mk::path_local(path::MutationMeta(sp)), thin_vec![
-        ast::mk::expr_struct_field(sp, Ident::new(sym::id, sp), {
-            ast::mk::expr_u32(sp, mutation.id.index())
-        }),
-
-        ast::mk::expr_struct_field(sp, Ident::new(sym::safety, sp), {
-            match (mutation.is_unsafe(unsafe_targeting), mutation.target.unsafety) {
-                (true, Unsafety::Tainted(_)) => ast::mk::expr_path(ast::mk::path_local(path::MutationSafetyTainted(sp))),
-                (true, _) => ast::mk::expr_path(ast::mk::path_local(path::MutationSafetyUnsafe(sp))),
-                (false, _) => ast::mk::expr_path(ast::mk::path_local(path::MutationSafetySafe(sp))),
-            }
-        }),
-
-        ast::mk::expr_struct_field(sp, Ident::new(sym::op_name, sp), {
-            ast::mk::expr_str(sp, &mutation.op_name())
-        }),
-        ast::mk::expr_struct_field(sp, Ident::new(sym::display_name, sp), {
-            ast::mk::expr_str(sp, &mutation.display_name())
-        }),
-        ast::mk::expr_struct_field(sp, Ident::new(sym::display_location, sp), {
-            ast::mk::expr_str(sp, &mutation.display_location(tcx.sess))
-        }),
-
+        ast::mk::expr_struct_field(sp, Ident::new(sym::id, sp), ast::mk::expr_u32(sp, mutation.id.index())),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::safety, sp), ast::mk::expr_path(ast::mk::path_local(match (mutation.is_unsafe(unsafe_targeting), mutation.target.unsafety) {
+            (true, Unsafety::Tainted(_)) => path::MutationSafetyTainted(sp),
+            (true, _) => path::MutationSafetyUnsafe(sp),
+            (false, _) => path::MutationSafetySafe(sp),
+        }))),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::op_name, sp), ast::mk::expr_str(sp, &mutation.op_name())),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::display_name, sp), ast::mk::expr_str(sp, &mutation.display_name())),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::display_location, sp), ast::mk::expr_str(sp, &mutation.display_location(tcx.sess))),
         ast::mk::expr_struct_field(sp, Ident::new(sym::reachable_from, sp), {
             // FIXME: Decide whether we want to support this, or remove it instead.
             if let TargetReachability::DirectEntry = mutation.target.reachability {
                 bug!("encountered mutation target that is also an entry point");
             }
 
+            let token = |kind, value: String| ast::mk::tt_token_alone(sp, ast::TokenKind::lit(kind, Symbol::intern(&value), None));
             let map = mk_static_map(sp, mutation.target.reachable_from.iter().map(|(entry_point, entry_point_assoc)| {
-                let key_lit = ast::TokenKind::lit(ast::token::LitKind::Str, Symbol::intern(&entry_point.path_str(tcx)), None);
-                let key_token = ast::mk::tt_token_alone(sp, key_lit);
-
-                let value_lit = ast::TokenKind::lit(ast::token::LitKind::Integer, Symbol::intern(&entry_point_assoc.distance.to_string()), None);
-                let value_token = ast::mk::tt_token_alone(sp, value_lit);
-
-                (key_token, value_token)
+                (token(ast::token::LitKind::Str, entry_point.path_str(tcx)), token(ast::token::LitKind::Integer, entry_point_assoc.distance.to_string()))
             }));
 
             match entry_points {
@@ -90,14 +72,8 @@ pub fn bake_mutation<'tcx, 'ent>(sp: Span, tcx: TyCtxt<'tcx>, entry_points: Entr
                 EntryPoints::External => ast::mk::expr_call_path(sp, ast::mk::path_local(path::EntryPointsExternalTests(sp)), thin_vec![map]),
             }
         }),
-
-        ast::mk::expr_struct_field(sp, Ident::new(sym::reached_by_truncated_entry_point, sp), {
-            ast::mk::expr_bool(sp, mutation.target.reached_by_truncated_entry_point)
-        }),
-
-        ast::mk::expr_struct_field(sp, Ident::new(sym::undetected_diagnostic, sp), {
-            ast::mk::expr_str(sp, &mutation.undetected_diagnostic(tcx.sess))
-        }),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::reached_by_truncated_entry_point, sp), ast::mk::expr_bool(sp, mutation.target.reached_by_truncated_entry_point)),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::undetected_diagnostic, sp), ast::mk::expr_str(sp, &mutation.undetected_diagnostic(tcx.sess))),
     ])
 }
 
@@ -148,11 +124,14 @@ fn slot_mutations<'a, 'trg, 'm>(mutations: &'a [&'m Mut<'trg, 'm>], subst_slots:
         .collect()
 }
 
-/// `SubstMeta { mutation: &$mutation }`
-fn mk_subst_meta_expr(sp: Span, mutation: ast::Path) -> Box<ast::Expr> {
-    ast::mk::expr_struct(sp, ast::mk::path_local(path::SubstMeta(sp)), thin_vec![
-        ast::mk::expr_struct_field(sp, Ident::new(sym::mutation, sp), ast::mk::expr_ref(sp, ast::mk::expr_path(mutation))),
-    ])
+/// `&crate::mutest_generated::mutations::$mut_id`
+fn mk_mutation_ref_expr(sp: Span, mutation: &Mut) -> Box<ast::Expr> {
+    ast::mk::expr_ref(sp, ast::mk::expr_path(ast::mk::pathx(sp, path::mutations(sp), vec![Ident::new(mutation.id.into_symbol(), sp)])))
+}
+
+/// `SubstMeta { mutation: $mutation_ref }`
+fn mk_subst_meta_expr(sp: Span, mutation_ref: Box<ast::Expr>) -> Box<ast::Expr> {
+    ast::mk::expr_struct(sp, ast::mk::path_local(path::SubstMeta(sp)), thin_vec![ast::mk::expr_struct_field(sp, Ident::new(sym::mutation, sp), mutation_ref)])
 }
 
 pub fn bake_mutant<'trg, 'm>(sp: Span, mutant: Mutant<'trg, 'm>, subst_slots: &[SubstSlot]) -> Box<ast::Expr> {
@@ -168,8 +147,7 @@ pub fn bake_mutant<'trg, 'm>(sp: Span, mutant: Mutant<'trg, 'm>, subst_slots: &[
                 let subst_loc_idx_expr = ast::mk::expr_lit(sp, ast::token::LitKind::Integer, Symbol::intern(&subst_loc_idx.to_string()), None);
 
                 // ($subst_loc_idx, SubstMeta { mutation: &crate::mutest_generated::mutations::$mut_id })
-                let mutation = ast::mk::pathx(sp, path::mutations(sp), vec![Ident::new(mutation.id.into_symbol(), sp)]);
-                ast::mk::expr_tuple(sp, thin_vec![subst_loc_idx_expr, mk_subst_meta_expr(sp, mutation)])
+                ast::mk::expr_tuple(sp, thin_vec![subst_loc_idx_expr, mk_subst_meta_expr(sp, mk_mutation_ref_expr(sp, mutation))])
             })
             .collect::<ThinVec<_>>();
 
@@ -180,13 +158,7 @@ pub fn bake_mutant<'trg, 'm>(sp: Span, mutant: Mutant<'trg, 'm>, subst_slots: &[
     match mutant {
         Mutant::Mutation(mutation) => {
             ast::mk::expr_struct(sp, ast::mk::path_local(path::StandaloneMutantMeta(sp)), thin_vec![
-                ast::mk::expr_struct_field(sp, Ident::new(sym::mutation, sp), {
-                    // &mutations::$mut_id
-                    ast::mk::expr_ref(sp, ast::mk::expr_path(ast::mk::pathx(sp,
-                        path::mutations(sp),
-                        vec![Ident::new(mutation.id.into_symbol(), sp)],
-                    )))
-                }),
+                ast::mk::expr_struct_field(sp, Ident::new(sym::mutation, sp), mk_mutation_ref_expr(sp, mutation)),
                 ast::mk::expr_struct_field(sp, Ident::new(sym::substitutions, sp), subst_map_expr),
             ])
         }
@@ -195,19 +167,8 @@ pub fn bake_mutant<'trg, 'm>(sp: Span, mutant: Mutant<'trg, 'm>, subst_slots: &[
                 ast::mk::expr_struct_field(sp, Ident::new(sym::batch_id, sp), {
                     ast::mk::expr_u32(sp, mutation_batch.id.index())
                 }),
-                ast::mk::expr_struct_field(sp, Ident::new(sym::mutations, sp), {
-                    let elements = mutation_batch.mutations.iter()
-                        .map(|mutation| {
-                            // &mutations::$mut_id
-                            ast::mk::expr_ref(sp, ast::mk::expr_path(ast::mk::pathx(sp,
-                                path::mutations(sp),
-                                vec![Ident::new(mutation.id.into_symbol(), sp)],
-                            )))
-                        })
-                        .collect::<ThinVec<_>>();
-                    // &[&mutations::$mut_id, ..]
-                    ast::mk::expr_slice(sp, elements)
-                }),
+                // &[&mutations::$mut_id, ..]
+                ast::mk::expr_struct_field(sp, Ident::new(sym::mutations, sp), ast::mk::expr_slice(sp, mutation_batch.mutations.iter().map(|mutation| mk_mutation_ref_expr(sp, mutation)).collect())),
                 ast::mk::expr_struct_field(sp, Ident::new(sym::substitutions, sp), subst_map_expr),
             ])
         }
@@ -216,28 +177,10 @@ pub fn bake_mutant<'trg, 'm>(sp: Span, mutant: Mutant<'trg, 'm>, subst_slots: &[
 
 fn mk_mutants_slice_const<'trg, 'm>(sp: Span, mutations: &'m [Mut<'trg, 'm>], mutation_parallelism: Option<MutationParallelism<'trg, 'm>>, subst_slots: &[SubstSlot]) -> Box<ast::Item> {
     let (mutant_meta_ty, mutants) = match mutation_parallelism {
-        None | Some(MutationParallelism::DynamicallyScheduled(_)) => {
-            // mutest_runtime::StandaloneMutantMeta
-            let mutant_meta_ty = ast::mk::ty_path(None, ast::mk::path_local(path::StandaloneMutantMeta(sp)));
-
-            let mutants = mutations.iter()
-                .map(|mutation| bake_mutant(sp, Mutant::Mutation(mutation), subst_slots))
-                .collect::<ThinVec<_>>();
-
-            (mutant_meta_ty, mutants)
-        }
-
-        Some(MutationParallelism::Batched(mutation_batches)) => {
-            // mutest_runtime::BatchedMutantMeta
-            let mutant_meta_ty = ast::mk::ty_path(None, ast::mk::path_local(path::BatchedMutantMeta(sp)));
-
-            let mutants = mutation_batches.iter()
-                .map(|mutation_batch| bake_mutant(sp, Mutant::Batch(mutation_batch), subst_slots))
-                .collect::<ThinVec<_>>();
-
-            (mutant_meta_ty, mutants)
-        }
+        None | Some(MutationParallelism::DynamicallyScheduled(_)) => (path::StandaloneMutantMeta(sp), mutations.iter().map(|mutation| bake_mutant(sp, Mutant::Mutation(mutation), subst_slots)).collect()),
+        Some(MutationParallelism::Batched(mutation_batches)) => (path::BatchedMutantMeta(sp), mutation_batches.iter().map(|batch| bake_mutant(sp, Mutant::Batch(batch), subst_slots)).collect()),
     };
+    let mutant_meta_ty = ast::mk::ty_path(None, ast::mk::path_local(mutant_meta_ty));
 
     // const MUTANTS: &[$mutant_meta_ty] = &[ ... ];
     let vis = ast::mk::vis_default(sp);
@@ -273,7 +216,7 @@ fn mk_subst_map_ty_alias(sp: Span, subst_slots: &[SubstSlot]) -> Box<ast::Item> 
 fn mk_active_mutant_handle_static(sp: Span, subst_slots: &[SubstSlot]) -> Box<ast::Item> {
     let subst_map_elements = subst_slots.iter()
         .map(|subst_slot| match subst_slot {
-            SubstSlot::Guard(_) => ast::mk::expr_call_path(sp, path::Some(sp), thin_vec![mk_subst_meta_expr(sp, ast::mk::path_local(path::NO_MUTATION(sp)))]),
+            SubstSlot::Guard(_) => ast::mk::expr_call_path(sp, path::Some(sp), thin_vec![mk_subst_meta_expr(sp, ast::mk::expr_ref(sp, ast::mk::expr_path(ast::mk::path_local(path::NO_MUTATION(sp)))))]),
             SubstSlot::Loc(_) => ast::mk::expr_path(path::None(sp)),
         })
         .collect::<ThinVec<_>>();
@@ -300,6 +243,15 @@ fn byte_str_source(bytes: &[u8]) -> String {
         }
         source
     })
+}
+
+/// `pub(crate) static LOOPS: [mutest_runtime::LoopRecord; $loops] = [const { mutest_runtime::LoopRecord::new() }; $loops];`
+fn mk_loops_static(sp: Span, loops: usize) -> Box<ast::Item> {
+    let count = || ast::mk::anon_const(sp, ast::mk::expr_usize(sp, loops).kind);
+    let ty = ast::mk::ty_array(sp, ast::mk::ty_path(None, ast::mk::path_local(path::LoopRecord(sp))), count());
+    let new = ast::mk::expr_block(ast::mk::block(sp, thin_vec![ast::mk::stmt_expr(ast::mk::expr_call_path(sp, ast::mk::path_local(path::loop_record_new(sp)), thin_vec![]))]));
+    let expr = ast::mk::expr(sp, ast::ExprKind::Repeat(ast::mk::expr(sp, ast::ExprKind::ConstBlock(ast::mk::anon_const(sp, new.kind))), count()));
+    ast::mk::item_static(sp, ast::mk::vis_pub_crate(sp), ast::Mutability::Not, Ident::new(sym::LOOPS, sp), ty, expr)
 }
 
 fn mk_mutation_conflicts_const(sp: Span, mutation_conflict_graph: &MutationConflictGraph) -> Box<ast::Item> {
@@ -333,76 +285,35 @@ pub struct CargoMetadata {
 }
 
 fn mk_meta_mutant_struct_static<'tcx, 'trg, 'm>(sp: Span, tcx: TyCtxt<'tcx>, cargo_metadata: Option<&CargoMetadata>, mutations: &'m [Mut<'trg, 'm>], mutation_parallelism: Option<MutationParallelism<'trg, 'm>>) -> Box<ast::Item> {
+    let target_kind = |kind| match kind {
+        CargoTargetKind::Lib => path::CargoTargetKindLib(sp),
+        CargoTargetKind::MainBin => path::CargoTargetKindMainBin(sp),
+        CargoTargetKind::Bin => path::CargoTargetKindBin(sp),
+        CargoTargetKind::Example => path::CargoTargetKindExample(sp),
+        CargoTargetKind::Test => path::CargoTargetKindTest(sp),
+    };
+    let mutants = ast::mk::expr_path(path::MUTANTS(sp));
     // mutest_runtime::MetaMutant { ... }
     let meta_mutant_struct_expr = ast::mk::expr_struct(sp, ast::mk::path_local(path::MetaMutant(sp)), thin_vec![
-        ast::mk::expr_struct_field(sp, Ident::new(sym::cargo_package_name, sp), {
-            match cargo_metadata {
-                Some(cargo_metadata) => {
-                    let cargo_package_name_str = ast::mk::expr_str(sp, &cargo_metadata.package_name);
-                    ast::mk::expr_call_path(sp, path::Some(sp), thin_vec![cargo_package_name_str])
-                }
-                None => ast::mk::expr_path(path::None(sp)),
-            }
+        ast::mk::expr_struct_field(sp, Ident::new(sym::cargo_package_name, sp), mk_option_expr(sp, cargo_metadata.map(|cargo_metadata| ast::mk::expr_str(sp, &cargo_metadata.package_name)))),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::cargo_target_kind, sp), mk_option_expr(sp, cargo_metadata.map(|cargo_metadata| ast::mk::expr_path(ast::mk::path_local(target_kind(cargo_metadata.target_kind)))))),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::crate_name, sp), ast::mk::expr_str(sp, tcx.crate_name(hir::LOCAL_CRATE).as_str())),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::active_mutant_handle, sp), ast::mk::expr_ref(sp, ast::mk::expr_path(path::ACTIVE_MUTANT_HANDLE(sp)))),
+        // &[&mutations::mut_1, &mutations::mut_2, ..]
+        ast::mk::expr_struct_field(sp, Ident::new(sym::mutations, sp), ast::mk::expr_slice(sp, mutations.iter().map(|mutation| mk_mutation_ref_expr(sp, mutation)).collect())),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::mutation_parallelism, sp), match mutation_parallelism {
+            None => ast::mk::expr_call_path(sp, ast::mk::path_local(path::MutationParallelismNone(sp)), thin_vec![mutants]),
+            Some(MutationParallelism::Batched(_)) => ast::mk::expr_call_path(sp, ast::mk::path_local(path::MutationParallelismBatched(sp)), thin_vec![mutants]),
+            Some(MutationParallelism::DynamicallyScheduled(_)) => ast::mk::expr_call_path(sp, ast::mk::path_local(path::MutationParallelismDynamicallyScheduled(sp)), thin_vec![
+                mutants,
+                ast::mk::expr_ref(sp, ast::mk::expr_path(path::MUTATION_CONFLICTS(sp))),
+            ]),
         }),
-        ast::mk::expr_struct_field(sp, Ident::new(sym::cargo_target_kind, sp), {
-            match cargo_metadata {
-                Some(cargo_metadata) => {
-                    let cargo_metadata_expr = match cargo_metadata.target_kind {
-                        CargoTargetKind::Lib => ast::mk::expr_path(ast::mk::path_local(path::CargoTargetKindLib(sp))),
-                        CargoTargetKind::MainBin => ast::mk::expr_path(ast::mk::path_local(path::CargoTargetKindMainBin(sp))),
-                        CargoTargetKind::Bin => ast::mk::expr_path(ast::mk::path_local(path::CargoTargetKindBin(sp))),
-                        CargoTargetKind::Example => ast::mk::expr_path(ast::mk::path_local(path::CargoTargetKindExample(sp))),
-                        CargoTargetKind::Test => ast::mk::expr_path(ast::mk::path_local(path::CargoTargetKindTest(sp))),
-                    };
-                    ast::mk::expr_call_path(sp, path::Some(sp), thin_vec![cargo_metadata_expr])
-                }
-                None => ast::mk::expr_path(path::None(sp)),
-            }
-        }),
-        ast::mk::expr_struct_field(sp, Ident::new(sym::crate_name, sp), {
-            ast::mk::expr_str(sp, tcx.crate_name(hir::LOCAL_CRATE).as_str())
-        }),
-        ast::mk::expr_struct_field(sp, Ident::new(sym::active_mutant_handle, sp), {
-            ast::mk::expr_ref(sp, ast::mk::expr_path(path::ACTIVE_MUTANT_HANDLE(sp)))
-        }),
-        ast::mk::expr_struct_field(sp, Ident::new(sym::mutations, sp), {
-            let elements = mutations.iter()
-                .map(|mutation| {
-                    // &mutations::$mut_id
-                    ast::mk::expr_ref(sp, ast::mk::expr_path(ast::mk::pathx(sp,
-                        path::mutations(sp),
-                        vec![Ident::new(mutation.id.into_symbol(), sp)],
-                    )))
-                })
-                .collect::<ThinVec<_>>();
-            // &[&mutations::mut_1, &mutations::mut_2, ..]
-            ast::mk::expr_slice(sp, elements)
-        }),
-        ast::mk::expr_struct_field(sp, Ident::new(sym::mutation_parallelism, sp), {
-            match mutation_parallelism {
-                None => {
-                    ast::mk::expr_call_path(sp, ast::mk::path_local(path::MutationParallelismNone(sp)), thin_vec![
-                        ast::mk::expr_path(path::MUTANTS(sp)),
-                    ])
-                }
-                Some(MutationParallelism::Batched(_mutation_batches)) => {
-                    ast::mk::expr_call_path(sp, ast::mk::path_local(path::MutationParallelismBatched(sp)), thin_vec![
-                        ast::mk::expr_path(path::MUTANTS(sp)),
-                    ])
-                }
-                Some(MutationParallelism::DynamicallyScheduled(_mutation_conflict_graph)) => {
-                    ast::mk::expr_call_path(sp, ast::mk::path_local(path::MutationParallelismDynamicallyScheduled(sp)), thin_vec![
-                        ast::mk::expr_path(path::MUTANTS(sp)),
-                        ast::mk::expr_ref(sp, ast::mk::expr_path(path::MUTATION_CONFLICTS(sp))),
-                    ])
-                }
-            }
-        }),
+        ast::mk::expr_struct_field(sp, Ident::new(sym::loops, sp), ast::mk::expr_ref(sp, ast::mk::expr_path(path::LOOPS(sp)))),
     ]);
 
-    // NOTE: Because `META_MUTANT` stores a reference to the `ACTIVE_MUTANT_HANDLE` static, it must also be a static:
-    //       error[E0080]: constructing invalid value at .active_mutant_handle: encountered reference to mutable memory in `const`
     // pub static META_MUTANT: mutest_runtime::MetaMutant<SubstMap> = mutest_runtime::MetaMutant { ... };
+    // NOTE: A static, as a `const` cannot hold a reference to the static `ACTIVE_MUTANT_HANDLE` (E0080).
     let vis = ast::mk::vis_pub(sp);
     let mutbl = ast::Mutability::Not;
     let ident = Ident::new(sym::META_MUTANT, sp);
@@ -430,19 +341,18 @@ fn mk_external_tests_extra_const<'tcx, 'trg>(sp: Span, tcx: TyCtxt<'tcx>) -> Box
     ast::mk::item_const(sp, vis, ident, ty, expr)
 }
 
+/// `Some($expr)`, or `None`.
+fn mk_option_expr(sp: Span, expr: Option<Box<ast::Expr>>) -> Box<ast::Expr> {
+    expr.map_or_else(|| ast::mk::expr_path(path::None(sp)), |expr| ast::mk::expr_call_path(sp, path::Some(sp), thin_vec![expr]))
+}
+
 fn mk_harness_fn(sp: Span, embedded: bool, external_meta_mutant: Option<Symbol>) -> Box<ast::Item> {
     let meta_mutant_path_expr = match external_meta_mutant {
         None => ast::mk::expr_path(path::META_MUTANT(sp)),
         Some(crate_name) => ast::mk::expr_path(ast::mk::path_global(sp, vec![Ident::new(crate_name, sp), Ident::new(sym::mutest_generated, sp), Ident::new(sym::META_MUTANT, sp)])),
     };
 
-    let external_tests_extra_expr = match external_meta_mutant {
-        Some(_) => {
-            let external_tests_extra_path_expr = ast::mk::expr_path(ast::mk::path_local(path::EXTERNAL_TESTS_EXTRA(sp)));
-            ast::mk::expr_call_path(sp, path::Some(sp), thin_vec![ast::mk::expr_ref(sp, external_tests_extra_path_expr)])
-        }
-        None => ast::mk::expr_path(path::None(sp)),
-    };
+    let external_tests_extra_expr = mk_option_expr(sp, external_meta_mutant.map(|_| ast::mk::expr_ref(sp, ast::mk::expr_path(ast::mk::path_local(path::EXTERNAL_TESTS_EXTRA(sp))))));
 
     // mutest_runtime::mutest_main_static(...);
     let test_runner = ast::mk::expr_path(ast::mk::path_local(path::mutest_main_static(sp)));
@@ -498,6 +408,8 @@ pub enum MetaMutant<'trg, 'm> {
     Internal {
         mutations: &'m [Mut<'trg, 'm>],
         subst_slots: &'m [SubstSlot],
+        /// The number of loops that count their runs.
+        loops: usize,
         mutation_parallelism: Option<MutationParallelism<'trg, 'm>>,
         unsafe_targeting: UnsafeTargeting,
     },
@@ -523,25 +435,11 @@ pub fn generate_harness<'tcx, 'ent, 'trg, 'm>(
 
     let g = &tcx.sess.psess.attr_id_generator;
 
-    // #![feature(test)]
-    if !krate.attrs.iter().any(|attr| ast::inspect::is_list_attr_with_ident(attr, None, sym::feature, sym::test)) {
-        let feature_test_attr = ast::mk::attr_inner(g, def_site,
-            Ident::new(sym::feature, def_site),
-            ast::mk::attr_args_delimited(def_site, ast::token::Delimiter::Parenthesis, ast::mk::token_stream(vec![
-                ast::mk::tt_token_joint(def_site, ast::TokenKind::Ident(sym::test, ast::token::IdentKind::Normal)),
-            ])),
-        );
-        krate.attrs.push(feature_test_attr);
-    }
-    // #![feature(custom_test_frameworks)]
-    if !krate.attrs.iter().any(|attr| ast::inspect::is_list_attr_with_ident(attr, None, sym::feature, sym::custom_test_frameworks)) {
-        let feature_custom_test_frameworks_attr = ast::mk::attr_inner(g, def_site,
-            Ident::new(sym::feature, def_site),
-            ast::mk::attr_args_delimited(def_site, ast::token::Delimiter::Parenthesis, ast::mk::token_stream(vec![
-                ast::mk::tt_token_joint(def_site, ast::TokenKind::Ident(sym::custom_test_frameworks, ast::token::IdentKind::Normal)),
-            ])),
-        );
-        krate.attrs.push(feature_custom_test_frameworks_attr);
+    // #![feature(test)], #![feature(custom_test_frameworks)]
+    for feature in [sym::test, sym::custom_test_frameworks] {
+        if krate.attrs.iter().any(|attr| ast::inspect::is_list_attr_with_ident(attr, None, sym::feature, feature)) { continue; }
+        krate.attrs.push(ast::mk::attr_inner(g, def_site, Ident::new(sym::feature, def_site), ast::mk::attr_args_delimited(def_site, ast::token::Delimiter::Parenthesis,
+            ast::mk::token_stream(vec![ast::mk::tt_token_joint(def_site, ast::TokenKind::Ident(feature, ast::token::IdentKind::Normal))]))));
     }
     // #![test_runner(mutest_generated::harness)]
     krate.attrs.retain(|attr| !ast::inspect::is_list_attr_with_some(attr, None, sym::test_runner));
@@ -579,11 +477,12 @@ pub fn generate_harness<'tcx, 'ent, 'trg, 'm>(
     mutest_generated_mod_items.push(extern_crate_mutest_runtime);
 
     match meta_mutant {
-        MetaMutant::Internal { mutations, subst_slots, mutation_parallelism, unsafe_targeting } => {
+        MetaMutant::Internal { mutations, subst_slots, loops, mutation_parallelism, unsafe_targeting } => {
             mutest_generated_mod_items.extend([
                 mk_crate_kind_const(def_site, "meta_mutant"),
                 mk_subst_map_ty_alias(def_site, subst_slots),
                 mk_active_mutant_handle_static(def_site, subst_slots),
+                mk_loops_static(def_site, loops),
                 mk_mutations_mod(def_site, tcx, entry_points, mutations, unsafe_targeting),
                 mk_mutants_slice_const(def_site, mutations, mutation_parallelism, subst_slots),
             ]);

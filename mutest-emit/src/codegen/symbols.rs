@@ -9,9 +9,7 @@ pub fn span_diagnostic_ord(a: Span, b: Span) -> Ordering {
     let a_data = a.data();
     let b_data = b.data();
 
-    // HACK: There is currently no way of publicly accessing
-    //       the `SyntaxContext`'s underlying `u32`
-    //       without invoking the `Debug` formatter.
+    // HACK: The `u32` of a `SyntaxContext` is public only through its `Debug` formatter.
     // SAFETY: `SyntaxContext` is a single `u32`.
     let a_ctxt_idx = unsafe { mem::transmute::<_, u32>(a_data.ctxt) };
     // SAFETY: `SyntaxContext` is a single `u32`.
@@ -62,6 +60,8 @@ pub mod sym {
         EXTERNAL_TESTS_EXTRA,
         harness,
         id,
+        LOOPS,
+        loops,
         META_MUTANT,
         MUTANTS,
         mutation,
@@ -145,6 +145,10 @@ pub mod path {
         ExternalTestsExtra (::mutest_runtime::ExternalTestsExtra),
         harness (crate::mutest_generated::harness),
         is_test_thread_active (::mutest_runtime::is_test_thread_active),
+        loop_goes_on (::mutest_runtime::loop_goes_on),
+        LOOPS (crate::mutest_generated::LOOPS),
+        LoopRecord (::mutest_runtime::LoopRecord),
+        loop_record_new (::mutest_runtime::LoopRecord::new),
         META_MUTANT (crate::mutest_generated::META_MUTANT),
         MetaMutant (::mutest_runtime::MetaMutant),
         MUTANTS (crate::mutest_generated::MUTANTS),

@@ -22,11 +22,11 @@ const SOLO: StandaloneMutantMeta = StandaloneMutantMeta {
     mutation: &ABORT, substitutions: &[(0, SubstMeta { mutation: &ABORT })],
 };
 static EMPTY: MetaMutant<Map> = MetaMutant {
-    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture",
+    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture", loops: &[],
     active_mutant_handle: &ACTIVE, mutations: &[], mutation_parallelism: MutationParallelism::None(&[]),
 };
 static BATCH: MetaMutant<Map> = MetaMutant {
-    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture",
+    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture", loops: &[],
     active_mutant_handle: &ACTIVE, mutations: &[&ABORT, &COLLATERAL],
     mutation_parallelism: MutationParallelism::Batched(&[BatchedMutantMeta {
         batch_id: 1, mutations: &[&ABORT, &COLLATERAL],
@@ -34,7 +34,7 @@ static BATCH: MetaMutant<Map> = MetaMutant {
     }]),
 };
 static SINGLE: MetaMutant<Map> = MetaMutant {
-    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture",
+    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture", loops: &[],
     active_mutant_handle: &ACTIVE, mutations: &[&ABORT],
     mutation_parallelism: MutationParallelism::None(&[SOLO]),
 };
@@ -47,7 +47,7 @@ const UNSAFE_SOLO: StandaloneMutantMeta = StandaloneMutantMeta {
     mutation: &UNSAFE, substitutions: &[(0, SubstMeta { mutation: &UNSAFE })],
 };
 static UNSAFE_META: MetaMutant<Map> = MetaMutant {
-    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture",
+    cargo_package_name: None, cargo_target_kind: None, crate_name: "runtime_fixture", loops: &[],
     active_mutant_handle: &ACTIVE, mutations: &[&UNSAFE],
     mutation_parallelism: MutationParallelism::None(&[UNSAFE_SOLO]),
 };

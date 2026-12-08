@@ -199,16 +199,13 @@ pub fn main() -> process::ExitCode {
 
     rustc_driver::install_ice_hook(BUG_REPORT_URL, |_dcx| {});
 
-    // NOTE: When being invoked by Cargo through RUSTC_WRAPPER / RUSTC_WORKSPACE_WRAPPER,
-    //       we are passed the path to rustc as the first argument.
-    //       This is ignored, since we are using rustc_driver directly to invoke the compiler.
+    // NOTE: Through RUSTC_WRAPPER / RUSTC_WORKSPACE_WRAPPER, Cargo passes the path to rustc first, which is ignored,
+    //       as rustc_driver runs the compiler.
     let rustc_wrapper = args.get(1).map(Path::new).and_then(Path::file_stem) == Some("rustc".as_ref());
     if rustc_wrapper { args.remove(1); }
 
-    // Make `mutest-driver --rustc` work like a subcommand that passes further args to rustc directly.
-    // For example, `mutest-driver --rustc --version` will print
-    // the rustc version of rustc_driver that mutest-driver is linked against.
-    // This is distinct from `mutest-driver --version`, which prints the version string of mutest-driver.
+    // `mutest-driver --rustc` passes the arguments after it to rustc: `--rustc --version` prints the version of the linked
+    // rustc_driver, unlike `mutest-driver --version`.
     if let Some(marker_arg_position) = args.iter().position(|arg| arg == "--rustc") {
         args.remove(marker_arg_position);
         args[0] = "rustc".to_owned();
@@ -252,13 +249,11 @@ pub fn main() -> process::ExitCode {
     let info_query = args.iter().any(|arg| arg == "-vV" || arg.starts_with("--print"));
 
     let test_target = args.iter().any(|arg| arg == "--test")
-        // NOTE: We attempt to mutate testing targets even if the libtest harness is disabled.
-        //       This is required for supporting alternative test harnesses, such as embedded-test.
-        //       If ultimately no tests are discovered, we simply generate an "empty" no-op meta-mutant.
+        // NOTE: A test target is mutated also without the libtest harness, for harnesses such as embedded-test; a target
+        //       with no tests gets an empty meta-mutant.
         || (args.iter().any(|arg| arg == "--cfg=test") || args.array_windows().any(|[a, b]| a == "--cfg" && b == "test"));
-    // NOTE: The crate type may be defined in source using a `#![crate_type = "..."]` attribute,
-    //       which we check for later during the pseudo-pass that we use to get the compiler-parsed compiler config.
-    //       This is used for short-circuiting in the common case, where the compiler invocation has a `--crate-type` argument specified.
+    // NOTE: A `#![crate_type = "..."]` attribute can set the crate type, which the config pseudo-pass checks later;
+    //       this short-circuits the common invocation with `--crate-type`.
     let bin_target = args.iter().any(|arg| arg == "--crate-type=bin")
         || args.iter().position(|arg| arg == "--crate-type").is_some_and(|i| args.get(i + 1).is_some_and(|v| v == "bin"));
     let proc_macro_target = args.iter().any(|arg| arg == "--crate-type=proc-macro")
@@ -495,9 +490,7 @@ pub fn main() -> process::ExitCode {
 
             let mut op_names = mutest_arg_matches.get_many::<String>("mutation-operators").unwrap().map(String::as_str).collect::<Vec<_>>();
             if op_names.contains(&"all") { op_names = opts::ALL.into_iter().map(|s| *s).collect::<Vec<_>>(); }
-            // NOTE: Mutation operators must be sorted into a deterministic order,
-            //       because that determines application order, and thus mutation order.
-            //       We use an alphabetical order for this based on operator names.
+            // NOTE: The order of the operators is the order of the mutations, so it is alphabetical by name.
             op_names.sort();
             op_names.dedup();
 
@@ -583,10 +576,8 @@ pub fn main() -> process::ExitCode {
                             filter_mode = Some(config::FileSpanFilterMode::Eq);
                         }
 
-                        // NOTE: Two range separators are supported with identical meaning:
-                        //       * ': ', which is emitted by rustc for spans (outside of diagnostics, when emitting the entire span).
-                        //       * '..', which is similar to Rust's range syntax and is useful for interactive shell use
-                        //         because it does not contain a whitespace character.
+                        // NOTE: The separator is ': ', as rustc prints spans outside diagnostics, or '..', like Rust ranges,
+                        //       which needs no quotes in a shell.
                         let file_region = match file_region_spec.split_once("..").or_else(|| file_region_spec.split_once(": ")) {
                             None => {
                                 let line_no_str = file_region_spec;

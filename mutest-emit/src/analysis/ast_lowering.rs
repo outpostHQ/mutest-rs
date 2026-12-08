@@ -1099,11 +1099,8 @@ pub mod visit {
             (ast::ExprKind::IncludedBytes(_), _) => {
                 // TODO
             }
-            // NOTE: By default, rustc performs flattening on `format_args` during lowering to the HIR,
-            //       which prevents us from matching up the corresponding `format_args` arguments
-            //       between the AST and the HIR.
-            //       To prevent this, `rustc_session::config::UnstableOptions::flatten_format_args`
-            //       must be set to `false` in `config.opts.unstable_opts.flatten_format_args`.
+            // NOTE: rustc flattens `format_args` in lowering, so the arguments of the AST and the HIR do not match up unless
+            //       `config.opts.unstable_opts.flatten_format_args` is `false`.
             (ast::ExprKind::FormatArgs(_format_args_ast), hir::ExprKind::Call(_, _args_hir)) => {
                 // NOTE: This is only the case when the `format_args` has no arguments; therefore there is nothing to visit.
             }
@@ -1607,10 +1604,8 @@ pub mod visit {
                 visitor.visit_qpath(qself_ast.as_deref(), path_ast, qpath_hir);
             }
             (_, hir::ConstArgKind::Anon(anon_const_hir)) => {
-                // NOTE: We use a `walk_*` method (instead of a `visit_*` method) here intentionally,
-                //       as we only want to visit the inner expression.
-                //       This is because the anon const in the AST is already paired up with the
-                //       const arg HIR container type, and we do not want to amend this mapping.
+                // NOTE: A `walk_*` method visits only the inner expression, as the anon const of the AST is paired up
+                //       with the const arg HIR container already, and that mapping stays.
                 walk_anon_const(visitor, anon_const_ast, anon_const_hir);
             }
             _ => unreachable!(),
@@ -2123,11 +2118,8 @@ impl<'ast, 'tcx, 'op> ast::visit::Visitor<'ast> for BodyResValidator<'tcx, 'op> 
 
     fn visit_precise_capturing_arg(&mut self, arg: &'ast ast::PreciseCapturingArg) {
         match arg {
-            // NOTE: The single segment precise capturing arg path in the AST
-            //       is lowered directly into the precise capturing non-lifetime arg HIR node,
-            //       meaning that there is no corresponding HIR id for the path segment.
-            //       Because of this, we skip checking the path segment's id, and
-            //       only check the precise capturing non-lifetime arg itself.
+            // NOTE: The single segment path of a precise capturing arg lowers into the non-lifetime arg HIR node itself,
+            //       so its segment has no HIR id to check; only the arg is checked.
             ast::PreciseCapturingArg::Arg(path, id) => {
                 self.check_node_id("precise capturing arg", *id, path.span);
             }
@@ -2154,11 +2146,8 @@ impl<'ast, 'tcx, 'op> ast::visit::Visitor<'ast> for BodyResValidator<'tcx, 'op> 
         self.check_node_id("anonymous const", anon_const.id, anon_const.value.span);
 
         match &anon_const.value.kind {
-            // NOTE: An anon const path expr is often lowered directly into
-            //       an HIR const arg with `ConstArgKind::Path`, meaning that
-            //       there is no corresponding HIR id for the anon const's expr.
-            //       Because of this, we skip checking the path expr's id, and
-            //       only check the path itself.
+            // NOTE: An anon const path expr often lowers into a const arg with `ConstArgKind::Path`, so the expr has no
+            //       HIR id to check; only the path is checked.
             ast::ExprKind::Path(qself_ast, path_ast) => {
                 if let Some(qself_ast) = qself_ast {
                     self.visit_qself(qself_ast);

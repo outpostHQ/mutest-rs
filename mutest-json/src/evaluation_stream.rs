@@ -9,9 +9,7 @@ use crate::mutations::MutationId;
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug, Serialize, Deserialize)]
 pub struct Nanos(pub u64);
 
-/// Mutation evaluation stream header.
-///
-/// This is always the first message in the stream.
+/// Mutation evaluation stream header, always the first message in the stream.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EvaluationStreamHeader {
     /// Format version header.
@@ -46,10 +44,8 @@ pub enum TestResult {
     TimedOut,
 }
 
-/// Event corresponding to a test result from the evaluation of a test case.
-///
-/// **NOTE**: For timed out lingering tests, we dispatch two [`Event::TestResult`] events;
-///           one for the timeout, and one after eventual completion or termination.
+/// Event corresponding to a test result from the evaluation of a test case. **NOTE**: A timed out lingering test gets two
+/// [`Event::TestResult`] events: one for the timeout, and one after its completion or termination.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TestResultEvent {
     /// Event timestamp.

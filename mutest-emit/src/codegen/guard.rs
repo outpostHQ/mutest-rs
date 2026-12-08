@@ -1,6 +1,9 @@
 //! Keeps the original code of a function body beside the body that holds its substitutions. One check at the
 //! start of the body chooses between them, so a body with no active mutation runs no check at each location.
 
+use std::mem;
+
+use rustc_data_structures::fx::FxIndexSet;
 use rustc_data_structures::thin_vec::thin_vec;
 
 use crate::codegen::ast;
@@ -71,11 +74,10 @@ pub fn original_fn_body(func: &ast::Fn) -> Option<Box<ast::Block>> {
     one_meaning.then(|| body.clone())
 }
 
-/// `_ if !$is_test_thread_active => $test_thread_cancel`
+/// `_ if !$goes_on => $test_thread_cancel`, where `$goes_on` is `$is_test_thread_active` or, in a loop, `$loop_goes_on`.
 /// A test the run gave up must not go on into the code of another mutation, which would be undefined behavior.
-pub fn mk_cancel_arm(sp: Span) -> ast::Arm {
-    let test_thread_active_guard_expr = ast::mk::expr_not(sp, cancellation::mk_is_test_thread_active_expr(sp));
-    ast::mk::arm(sp, ast::mk::pat_wild(sp), Some(test_thread_active_guard_expr), Some(cancellation::mk_test_thread_cancel_expr(sp)))
+pub fn mk_cancel_arm(sp: Span, goes_on: Box<ast::Expr>) -> ast::Arm {
+    ast::mk::arm(sp, ast::mk::pat_wild(sp), Some(ast::mk::expr_not(sp, goes_on)), Some(cancellation::mk_test_thread_cancel_expr(sp)))
 }
 
 /// `unsafe { crate::mutest_generated::ACTIVE_MUTANT_HANDLE.subst_at_unchecked($slot) }`
@@ -100,38 +102,48 @@ pub fn mk_runs_mutation_expr(sp: Span, slot: usize, mut_id: MutId) -> Box<ast::E
     ast::mk::expr_method_call_path_ident(sp, path::ACTIVE_MUTANT_HANDLE(sp), Ident::new(sym::runs_mutation_at, sp), args)
 }
 
-/// `match $lookup { _ if !$is_test_thread_active => $test_thread_cancel, None => $original, Some($entered) => $substituted }`
-/// The slot is set for each mutation with a substitution in the body, so the original code runs for any other.
-pub fn mk_guarded_body_expr(sp: Span, slot: usize, original: Box<ast::Block>, substituted: Box<ast::Block>) -> Box<ast::Expr> {
-    let [original, substituted] = [original, substituted].map(|body| {
-        let mut body = ast::mk::expr_block(body);
-        LoopCancel { sp }.visit_expr(&mut body);
-        body
-    });
+/// `match $lookup { _ if !$is_test_thread_active => $test_thread_cancel, None => $original, Some($entered) => $substituted }`:
+/// the original code runs for a mutation outside the body; the substituted loops count their runs, indexed in `loops` by span.
+pub fn mk_guarded_body_expr(sp: Span, slot: usize, original: Box<ast::Block>, substituted: Box<ast::Block>, loops: &mut FxIndexSet<Span>) -> Box<ast::Expr> {
+    let (mut original, mut substituted) = (ast::mk::expr_block(original), ast::mk::expr_block(substituted));
+    LoopCancel { sp, loops: None }.visit_expr(&mut original);
+    LoopCancel { sp, loops: Some(loops) }.visit_expr(&mut substituted);
     ast::mk::expr_match(sp, mk_subst_lookup_expr(sp, slot), thin_vec![
-        mk_cancel_arm(sp),
+        mk_cancel_arm(sp, cancellation::mk_is_test_thread_active_expr(sp)),
         ast::mk::arm(sp, ast::mk::pat_path(sp, path::None(sp)), None, Some(original)),
         ast::mk::arm(sp, ast::mk::pat_tuple_struct(sp, path::Some(sp), thin_vec![*ast::mk::pat_ident(sp, entered_ident(sp))]), None, Some(substituted)),
     ])
 }
 
-/// `match () { _ if !$is_test_thread_active => $test_thread_cancel, _ => {} };`
-fn mk_cancel_stmt(sp: Span) -> ast::Stmt {
-    let arms = thin_vec![mk_cancel_arm(sp), ast::mk::arm(sp, ast::mk::pat_wild(sp), None, Some(ast::mk::expr_noop(sp)))];
+/// `match () { _ if !$goes_on => $test_thread_cancel, _ => {} };`
+fn mk_cancel_stmt(sp: Span, goes_on: Box<ast::Expr>) -> ast::Stmt {
+    let arms = thin_vec![mk_cancel_arm(sp, goes_on), ast::mk::arm(sp, ast::mk::pat_wild(sp), None, Some(ast::mk::expr_noop(sp)))];
     ast::mk::stmt(sp, ast::StmtKind::Semi(ast::mk::expr_match(sp, ast::mk::expr_tuple(sp, thin_vec![]), arms)))
 }
 
-/// Makes each loop of a body cancel a test the run gave up, as a location in the body cancels it only where
-/// it would run the code of another mutant. A closure stays as written, as no mutation is in a closure.
-struct LoopCancel {
-    sp: Span,
+/// The name of the iterations of a run of a loop. The generated code is printed, so the name alone keeps it apart.
+fn runs_ident(sp: Span) -> Ident {
+    Ident::new(Symbol::intern("mutest_loop_runs"), sp)
 }
 
-impl MutVisitor for LoopCancel {
+/// Makes each loop of a body cancel a test the run gave up, as a location in the body cancels it only where it would run the
+/// code of another mutant; with `loops`, a loop also counts its runs. A closure stays as written: no mutation is in a closure.
+struct LoopCancel<'a> {
+    sp: Span,
+    loops: Option<&'a mut FxIndexSet<Span>>,
+}
+
+impl MutVisitor for LoopCancel<'_> {
     fn visit_expr(&mut self, expr: &mut ast::Expr) {
         if let ast::ExprKind::Closure(..) | ast::ExprKind::Gen(..) = &expr.kind { return; }
         ast::mut_visit::walk_expr(self, expr);
-        if let Some(body) = loop_body(expr) { body.stmts.insert(0, mk_cancel_stmt(self.sp)); }
+        let (sp, span) = (self.sp, expr.span);
+        let Some(body) = loop_body(expr) else { return; };
+        let Some(loops) = self.loops.as_mut() else { return body.stmts.insert(0, mk_cancel_stmt(sp, cancellation::mk_is_test_thread_active_expr(sp))); };
+        body.stmts.insert(0, mk_cancel_stmt(sp, cancellation::mk_loop_goes_on_expr(sp, runs_ident(sp), loops.insert_full(span).0)));
+        let runs = ast::mk::stmt_let(sp, true, runs_ident(sp), None, ast::mk::expr_lit(sp, ast::token::LitKind::Integer, sym::integer(0), Some(sym::u64)));
+        let looped = mem::replace(expr, *ast::mk::expr_noop(sp));
+        *expr = *ast::mk::expr_block(ast::mk::block(sp, thin_vec![runs, ast::mk::stmt_expr(Box::new(looped))]));
     }
 
     fn visit_anon_const(&mut self, _anon_const: &mut ast::AnonConst) {}

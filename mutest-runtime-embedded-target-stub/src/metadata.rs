@@ -187,6 +187,7 @@ pub struct MetaMutant<S: SubstMap + 'static> {
     pub active_mutant_handle: &'static ActiveMutantHandle<S>,
     pub mutations: &'static [&'static MutationMeta],
     pub mutation_parallelism: MutationParallelism,
+    pub loops: &'static [crate::LoopRecord],
 }
 
 impl<S: SubstMap + 'static> MetaMutant<S> {

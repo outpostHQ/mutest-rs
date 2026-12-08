@@ -15,3 +15,6 @@ pub use mutest_edition_2021::block as edition_2021_block;
 // NOTE: This symbol is assumed to exist by codegen in mutest-emit, however
 //       thread-based test cancellations are unused in the embedded runtime.
 pub fn is_test_thread_active() -> bool { true }
+#[derive(Debug, Default)] pub struct LoopRecord;
+impl LoopRecord { pub const fn new() -> Self { Self } }
+pub fn loop_goes_on(_runs: &mut u64, _record: &'static LoopRecord) -> bool { true }

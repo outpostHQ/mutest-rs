@@ -1,4 +1,4 @@
-use rustc_data_structures::fx::FxHashMap;
+use rustc_data_structures::fx::{FxHashMap, FxIndexSet};
 use rustc_data_structures::thin_vec::{ThinVec, thin_vec};
 use rustc_middle::ty::TyCtxt;
 use rustc_session::Session;
@@ -7,6 +7,7 @@ use crate::codegen::ast;
 use crate::codegen::ast::util::classify;
 use crate::codegen::ast::mut_visit::MutVisitor;
 use crate::codegen::expansion::TcxExpansionExt;
+use crate::codegen::cancellation;
 use crate::codegen::guard;
 use crate::codegen::mutation::{Mut, MutId, Subst, SubstDef, SubstLoc};
 use crate::codegen::symbols::{DUMMY_SP, Ident, Span, Symbol, path, sym};
@@ -67,7 +68,7 @@ fn mk_subst_scrutinee_expr(sp: Span, read: SubstRead, arms: &mut ThinVec<ast::Ar
     match read {
         // match unsafe { crate::mutest_generated::ACTIVE_MUTANT_HANDLE.subst_at_unchecked($slot) } { ... }
         SubstRead::Loc(slot) => {
-            arms.insert(0, guard::mk_cancel_arm(sp));
+            arms.insert(0, guard::mk_cancel_arm(sp, cancellation::mk_is_test_thread_active_expr(sp)));
             guard::mk_subst_lookup_expr(sp, slot)
         }
         // match () { ... }
@@ -121,9 +122,8 @@ pub fn expand_subst_match_stmt(sp: Span, read: SubstRead, original: Option<ast::
     let mut stmts = Vec::with_capacity(binding_substs.len() + !non_binding_substs.is_empty() as usize);
 
     for (mut_id, (ident, mutbl, ty, expr, default_expr)) in binding_substs {
-        // By default, a shadowing substitution is assumed, which can be reduced to identity by
-        // assigning the value of the previous binding with the same identifier to the new binding
-        // (and copying all of the properties of the original binding): `let $ident = $ident`.
+        // A shadowing substitution is assumed by default, which the binding of the same name reduces to identity,
+        // with all the properties of the original binding: `let $ident = $ident`.
         let default_expr = default_expr.unwrap_or_else(|| ast::mk::expr_ident(sp, ident));
         let subst_match_expr = mk_subst_match_expr(sp, read, Some(default_expr), vec![(mut_id, expr)]);
 
@@ -160,6 +160,8 @@ struct SubstWriter<'tcx, 'op> {
     def_site: Span,
     slots: Vec<SubstSlot>,
     guard: Option<BodyGuard>,
+    /// The loops of the substituted code of the bodies with guards, by span: a copy of a loop in a substitution is the same loop.
+    loops: FxIndexSet<Span>,
 }
 
 impl<'tcx, 'op> SubstWriter<'tcx, 'op> {
@@ -183,7 +185,7 @@ impl<'tcx, 'op> SubstWriter<'tcx, 'op> {
         if guard.mut_ids.is_empty() { return; }
         self.slots.push(SubstSlot::Guard(guard.mut_ids));
 
-        let guarded_body = guard::mk_guarded_body_expr(self.def_site, guard.slot, original, body.clone());
+        let guarded_body = guard::mk_guarded_body_expr(self.def_site, guard.slot, original, body.clone(), &mut self.loops);
         *body = ast::mk::block(self.def_site, thin_vec![ast::mk::stmt_expr(guarded_body)]);
     }
 }
@@ -260,10 +262,8 @@ impl<'tcx, 'op> ast::mut_visit::MutVisitor for SubstWriter<'tcx, 'op> {
 
     fn visit_expr(&mut self, expr: &mut ast::Expr) {
         match &mut expr.kind {
-            // The AST printer does not print the field name, only the expression, when using shorthand syntax. This
-            // happens even if the field's expression is not an ident matching the field's name, resulting in malformed
-            // code. To counter this, we force the printer to not use shorthand syntax when the field's expression is
-            // substituted.
+            // The AST printer prints a shorthand field as its expression alone, also where a substitution makes the
+            // expression other than the field's name, which is malformed code; so a substituted field is not shorthand.
             ast::ExprKind::Struct(struct_expr) => {
                 for field in &mut struct_expr.fields {
                     assert!(!self.substitutions.contains_key(&SubstLoc::Replace(field.id, field.span)), "field expression may not be mutated directly");
@@ -294,7 +294,8 @@ impl<'tcx, 'op> ast::mut_visit::MutVisitor for SubstWriter<'tcx, 'op> {
     }
 }
 
-pub fn write_substitutions<'tcx>(tcx: TyCtxt<'tcx>, mutations: &[Mut], krate: &mut ast::Crate) -> Vec<SubstSlot> {
+/// The slots of the substitution map, and the number of loops that count their runs.
+pub fn write_substitutions<'tcx>(tcx: TyCtxt<'tcx>, mutations: &[Mut], krate: &mut ast::Crate) -> (Vec<SubstSlot>, usize) {
     let mut substitutions: FxHashMap<SubstLoc, Vec<(MutId, &Subst)>> = Default::default();
     for mutation in mutations {
         for subst in &mutation.substs {
@@ -322,10 +323,11 @@ pub fn write_substitutions<'tcx>(tcx: TyCtxt<'tcx>, mutations: &[Mut], krate: &m
         def_site,
         slots: Vec::with_capacity(n_subst_locs),
         guard: None,
+        loops: Default::default(),
     };
     subst_writer.visit_crate(krate);
 
-    subst_writer.slots
+    (subst_writer.slots, subst_writer.loops.len())
 }
 
 struct SyntaxAmbiguityResolver<'tcx> {

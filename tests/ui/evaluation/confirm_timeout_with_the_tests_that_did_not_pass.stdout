@@ -11,12 +11,12 @@ profiling reference test run
 applying mutation:
 - 1: [call_delete] delete call to `std::sync::atomic::Atomic::<bool>::swap` and replace it with `Default::default()` at tests/ui/evaluation/confirm_timeout_with_the_tests_that_did_not_pass.rs:16:12: 16:45
 
-1: ran 2 out of 2 tests (1 lingering)
+1: ran 2 out of 2 tests
 
 confirming timeout of mutation alone:
 - 1: [call_delete] delete call to `std::sync::atomic::Atomic::<bool>::swap` and replace it with `Default::default()` at tests/ui/evaluation/confirm_timeout_with_the_tests_that_did_not_pass.rs:16:12: 16:45
 
-1: ran 1 out of 1 test (1 lingering)
+1: ran 1 out of 1 test
 
 call_delete:    none. 0 detected (1 timed out; 0 crashed); 0 undetected
 

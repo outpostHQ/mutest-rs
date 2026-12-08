@@ -205,16 +205,14 @@ pub fn run(config: &mut Config) -> CompilerResult<Option<AnalysisPassResult>> {
         inject_test_crate_shim_if_no_target_std(config, &mut compiler_config);
     }
 
-    // NOTE: We need to inject the `mutest_runtime` crate and its dependencies during analysis
-    //       for test crates that link against external meta-mutants because
-    //       the meta-mutant crate references the `mutest_runtime` crate.
+    // NOTE: A test crate that links an external meta-mutant needs `mutest_runtime` and its dependencies during
+    //       analysis, as the meta-mutant crate references `mutest_runtime`.
     if !config.opts.crate_kind.produces_mutations() {
         inject_runtime_crate_and_deps(config, &mut compiler_config, None);
     }
 
-    // NOTE: We must turn off `format_args` optimizations to be able to match up
-    //       argument nodes between the AST and the HIR.
-    //       See `mutest_emit::analysis::ast_lowering` for more details.
+    // NOTE: Without `format_args` optimizations, the argument nodes of the AST and the HIR match up;
+    //       see `mutest_emit::analysis::ast_lowering`.
     compiler_config.opts.unstable_opts.flatten_format_args = false;
 
     // NOTE: Lints only warn, so that a crate which denies warnings can be mutation tested
@@ -224,9 +222,8 @@ pub fn run(config: &mut Config) -> CompilerResult<Option<AnalysisPassResult>> {
     // NOTE: Disable all MIR optimizations in all cases to ensure identical MIRs
     //       during analysis regardless of final optimization level.
     compiler_config.opts.optimize = OptLevel::No;
-    // NOTE: We must disable MIR optimizations to disable inlining of function calls,
-    //       which is necessary for building a complete call graph in all circumstances.
-    //       The MIR generated in this pass is never used for any compilation anyway.
+    // NOTE: Without MIR optimizations, no call is inlined, so the call graph is complete. No compilation uses
+    //       the MIR of this pass.
     compiler_config.opts.unstable_opts.mir_opt_level = Some(0);
 
     let opts = &mut config.opts;
@@ -475,10 +472,8 @@ pub fn run(config: &mut Config) -> CompilerResult<Option<AnalysisPassResult>> {
             };
 
             if opts.crate_kind.provides_tests() {
-                // NOTE: We deliberately keep the expanded code for embedded-test tests,
-                //       which are marked up with `#[rustc_test_marker]` attrs to
-                //       trigger the generation of visible paths to custom tests
-                //       using the built-in codegen mechanism.
+                // NOTE: The expanded code of embedded-test tests stays, as their `#[rustc_test_marker]` attributes make
+                //       the built-in codegen generate visible paths to the custom tests.
                 if !opts.unstable_flags.embedded {
                     // Undo `#[test]` macro expansions, since these are only valid with hygiene information.
                     finish_test_cases(sess, &tests, &mut generated_crate_ast);
@@ -734,11 +729,12 @@ pub fn run(config: &mut Config) -> CompilerResult<Option<AnalysisPassResult>> {
 
             let t_codegen_start = Instant::now();
 
-            let subst_slots = mutest_emit::codegen::substitution::write_substitutions(tcx, &mutations, &mut generated_crate_ast);
+            let (subst_slots, loops) = mutest_emit::codegen::substitution::write_substitutions(tcx, &mutations, &mut generated_crate_ast);
 
             let meta_mutant = MetaMutant::Internal {
                 mutations: &mutations,
                 subst_slots: &subst_slots,
+                loops,
                 mutation_parallelism,
                 unsafe_targeting: opts.unsafe_targeting,
             };

@@ -341,11 +341,8 @@ struct MutationCollector<'tcx, 'ast, 'op, 'trg, 'm> {
     mutations: Vec<Mut<'trg, 'm>>,
 }
 
-/// Macro used during mutation collection to apply every mutation operator using the given mutation
-/// context.
-///
-/// This is a macro because the equivalent associated function would require a mutable borrow of
-/// the entire `self` struct, which would disallow certain patterns used in the AST visitor.
+/// Applies every mutation operator with the given mutation context. A macro, as a method would borrow all of `self`
+/// mutably, which some patterns of the AST visitor cannot allow.
 macro register_mutations($self:ident, $($mcx:tt)+) {
     {
         let mcx = $($mcx)+;
@@ -554,9 +551,8 @@ impl<'tcx, 'ast, 'op, 'trg, 'm> ast::visit::Visitor<'ast> for MutationCollector<
             }
         }
 
-        // Any mutations of a binary operator in a let chain (e.g., logical_op_and_or_swap, bool_expr_negate)
-        // would break the let chain, so we do not mutate the binary operators in the chain, instead
-        // visiting the individual chained expressions (let chains do not nest).
+        // A mutation of a binary operator of a let chain (e.g., logical_op_and_or_swap) would break the chain, so only
+        // the chained expressions are visited (let chains do not nest).
         if let ast::ExprKind::Binary(_, _, _) = &expr.kind && is_let_chain(expr) {
             fn inner_visit_let_chain_bin_expr<'ast, T: ast::visit::Visitor<'ast, Result = ()>>(visitor: &mut T, expr: &'ast ast::Expr) {
                 match &expr.kind {
@@ -952,10 +948,8 @@ pub fn batch_mutations_greedy<'trg, 'm>(
             if let Some(epsilon) = epsilon {
                 let Some(ref mut rng) = rng else { panic!("epsilon random choice requested but rng not provided") };
 
-                // When using epsilon greedy batching, a random choice with probability epsilon
-                // is made for every mutation.
-                // If the random choice is true, then instead of making a greedy choice,
-                // a random compatible mutation batch is picked the same way as in random batching.
+                // Epsilon greedy batching makes a random choice with probability epsilon for each mutation: if it is
+                // true, a random compatible batch is picked as in random batching, in place of the greedy choice.
                 if rng.random_bool(epsilon) {
                     break 'batch_candidate choose_random_mutation_batch(&mutation, &mut batches, mutation_conflict_graph, batch_max_mutations_count, rng);
                 }

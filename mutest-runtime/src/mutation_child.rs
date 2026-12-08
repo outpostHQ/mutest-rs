@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{CompletedTest, Flow, RunningTest, Scheduler, TR_FAILED, TR_OK, Test, TestEvent, TestResult, TestRunStrategy};
-use super::{__rust_begin_short_backtrace, incomplete_isolation, progress, test};
+use super::{CompletedTest, Flow, RunningTest, Scheduler, TR_OK, Test, TestEvent, TestResult, TestRunStrategy};
+use super::{__rust_begin_short_backtrace, incomplete_isolation, progress, test, ActiveSignal, TestThreadSignal};
 
 /// The file that lists the tests a child runs in turn. The child appends a line with the run time of each test
 /// that passes to the same path with the extension `passed`.
@@ -79,16 +79,16 @@ fn result_in(child: &mut Option<Child>, test: &Test, started: Instant) -> (TestR
     (result, Some(exec_time), stdout)
 }
 
-/// The tests this child runs in turn, and the file it reports each pass to. Unless the list and the report
-/// both open, the child runs only `first`, without a report.
-pub(crate) fn tests_of_child<'a>(tests: &[&'a test::TestDescAndFn], first: &str, list: Option<OsString>) -> (Vec<&'a test::TestDescAndFn>, Option<File>) {
+/// The tests this child runs in turn, the file it reports each pass to, and the records of the loops, on the first line of
+/// the list. Unless the list and the report both open, the child runs only `first`, without a report or records.
+pub(crate) fn tests_of_child<'a>(tests: &[&'a test::TestDescAndFn], first: &str, list: Option<OsString>) -> (Vec<&'a test::TestDescAndFn>, Option<File>, Option<String>) {
     let by_name = tests.iter().map(|test| (test.desc.name.as_slice(), *test)).collect::<HashMap<_, _>>();
     let find = |name: &str| *by_name.get(name).unwrap_or_else(|| panic!("cannot find test with name `{name}`"));
     let list = list.map(PathBuf::from);
     let listed = list.and_then(|list| Some((fs::read_to_string(&list).ok()?, fs::OpenOptions::new().append(true).open(list.with_extension("passed")).ok()?)));
-    match listed {
-        Some((names, report)) => (names.split('\n').map(find).collect(), Some(report)),
-        None => (vec![find(first)], None),
+    match listed.as_ref().and_then(|(list, _)| list.split_once('\n')).map(|(loops, names)| (loops.to_owned(), names.split('\n').map(find).collect())) {
+        Some((loops, tests)) => (tests, listed.map(|(_, report)| report), Some(loops)),
+        None => (vec![find(first)], None, None),
     }
 }
 
@@ -98,22 +98,23 @@ pub fn run_tests_in_spawned_subprocess(tests: Vec<test::TestDescAndFn>, mut repo
     for test in tests {
         let test::TestFn::StaticTestFn(f) = test.testfn else { unreachable!() };
         let start = Instant::now();
-        let outcome = run_on_own_thread(test.desc.name.as_slice().to_owned(), f);
-        let result = TestResult::from_task(test.desc.should_panic, outcome.as_ref().map(|_| ()).map_err(|payload| &**payload), None, None);
+        let signal = ActiveSignal::new();
+        let outcome = run_on_own_thread(test.desc.name.as_slice().to_owned(), f, &signal);
+        let result = signal.result(test.desc.should_panic, &outcome, None, None);
         if let TestResult::FailedMsg(msg) = &result {
             eprintln!("{msg}");
         }
         let reported = result == TestResult::Ok && report.as_mut().is_some_and(|report| report.write_all(format!("{}\n", start.elapsed().as_nanos()).as_bytes()).is_ok());
-        if !reported { process::exit(if result == TestResult::Ok { TR_OK } else { TR_FAILED }); }
+        if !reported { process::exit(result.exit_code()); }
     }
     process::exit(TR_OK);
 }
 
-/// Runs a test on a new thread named after it, as a test that runs in process does, so no thread-local state carries
-/// over to the next test. A panic that the test does not catch, or an error it returns, is its outcome.
-fn run_on_own_thread(name: String, f: fn() -> Result<(), String>) -> Result<(), Box<dyn Any + Send>> {
-    let run = move || __rust_begin_short_backtrace(f);
-    let outcome = thread::Builder::new().name(name).spawn(run).map_or_else(|_| panic::catch_unwind(run), |handle| handle.join());
+/// Runs a test with `signal` on a new thread named after it, as a test that runs in process does, so no thread-local state
+/// carries over to the next test. A panic that the test does not catch, or an error it returns, is its outcome.
+fn run_on_own_thread(name: String, f: fn() -> Result<(), String>, signal: &Arc<ActiveSignal>) -> Result<(), Box<dyn Any + Send>> {
+    let run = |signal| move || { let _held = TestThreadSignal::set(signal); __rust_begin_short_backtrace(f) };
+    let outcome = thread::Builder::new().name(name).spawn(run(signal.clone())).map_or_else(|_| panic::catch_unwind(run(signal.clone())), |handle| handle.join());
     outcome.and_then(|returned| returned.map_err(|error| Box::new(error) as Box<dyn Any + Send>))
 }
 
@@ -145,9 +146,9 @@ mod tests {
         dispatch_subprocess_owner();
         let root = env::var_os("MUTEST_MUTATION_CHILD").expect("only a test of this module starts this fixture");
         fs::OpenOptions::new().append(true).create(true).open(Path::new(&root).join("starts")).unwrap().write_all(b"started\n").unwrap();
-        let names = ["pass-0", "fail", "pass-1", "crash", "pass-2", "hang", "should-panic", "pass-3", "once"];
+        let names = ["pass-0", "fail", "pass-1", "crash", "pass-2", "hang", "should-panic", "pass-3", "limit", "once"];
         let fixtures = names.map(|name| { let test = fixture(name, false); test::TestDescAndFn { desc: test.desc, testfn: test.test_fn } });
-        let (tests, report) = tests_of_child(&fixtures.iter().collect::<Vec<_>>(), &env::var(TEST_SUBPROCESS_INVOCATION).unwrap(), env::var_os(TESTS_OF_CHILD_VAR));
+        let (tests, report, _) = tests_of_child(&fixtures.iter().collect::<Vec<_>>(), &env::var(TEST_SUBPROCESS_INVOCATION).unwrap(), env::var_os(TESTS_OF_CHILD_VAR));
         let tests = tests.into_iter().map(|test| test::TestDescAndFn { desc: test.desc.clone(), testfn: test::TestFn::StaticTestFn(fixture_fn(test.desc.name.as_slice())) });
         run_tests_in_spawned_subprocess(tests.collect(), report);
     }
@@ -179,10 +180,10 @@ mod tests {
 
     #[test]
     fn a_child_runs_tests_in_turn_until_one_fails_crashes_or_times_out() {
-        let names = ["pass-0", "fail", "pass-1", "crash", "pass-2", "hang", "should-panic", "pass-3"];
+        let names = ["pass-0", "fail", "pass-1", "crash", "pass-2", "hang", "should-panic", "pass-3", "limit"];
         let (results, remaining, starts) = run(names.map(|name| fixture(name, false)).into(), |_, _| Flow::Continue);
         let expected = [TestResult::Ok, TestResult::Failed, TestResult::Ok, TestResult::CrashedMsg("got unexpected exit code 3".to_owned()),
-            TestResult::Ok, TestResult::TimedOut, TestResult::Ok, TestResult::Ok];
+            TestResult::Ok, TestResult::TimedOut, TestResult::Ok, TestResult::Ok, TestResult::TimedOut];
         assert_eq!(results, names.iter().map(|name| name.to_string()).zip(expected).collect::<Vec<_>>());
         assert_eq!((remaining, starts), (0, 4));
     }
@@ -203,7 +204,7 @@ mod tests {
     #[test]
     fn a_child_without_its_list_runs_only_the_named_test() {
         let fixtures = ["pass-0", "pass-1"].map(|name| { let test = fixture(name, false); test::TestDescAndFn { desc: test.desc, testfn: test.test_fn } });
-        let (tests, report) = tests_of_child(&fixtures.iter().collect::<Vec<_>>(), "pass-1", None);
+        let (tests, report, _) = tests_of_child(&fixtures.iter().collect::<Vec<_>>(), "pass-1", None);
         assert_eq!(tests.iter().map(|test| test.desc.name.as_slice()).collect::<Vec<_>>(), ["pass-1"]);
         assert!(report.is_none());
     }

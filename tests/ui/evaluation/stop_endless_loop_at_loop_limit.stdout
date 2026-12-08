@@ -1,0 +1,23 @@
+profiling reference test run
+
+applying mutation:
+- 1: [bool_expr_negate] negate boolean expression at tests/ui/evaluation/stop_endless_loop_at_loop_limit.rs:15:11: 15:16
+
+1: ran 1 out of 1 test
+
+applying mutation:
+- 2: [bool_expr_negate] negate boolean expression at tests/ui/evaluation/stop_endless_loop_at_loop_limit.rs:17:8: 17:18
+
+2: ran 1 out of 1 test
+
+confirming timeout of mutation alone:
+- 1: [bool_expr_negate] negate boolean expression at tests/ui/evaluation/stop_endless_loop_at_loop_limit.rs:15:11: 15:16
+
+1: ran 1 out of 1 test
+
+bool_expr_negate: 100.00%. 1 detected (1 timed out; 0 crashed); 0 undetected
+
+mutations: 100.00%. 1 detected (1 timed out; 0 crashed); 0 undetected; 2 total
+     safe: 100.00%. 1 detected (1 timed out; 0 crashed); 0 undetected; 2 total
+   unsafe: none. 0 detected (0 timed out; 0 crashed); 0 undetected; 0 total
+timeouts confirmed: 1 re-run alone; 0 detected, 0 undetected, 0 crashed, 1 timed out again

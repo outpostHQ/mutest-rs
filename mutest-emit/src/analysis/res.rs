@@ -471,10 +471,8 @@ impl<'tcx> DefPath<'tcx> {
     }
 }
 
-/// Build a relative `DefPath` from `ancestor` to `def_id`, which must be a descendant definition
-/// contained directly or indirectly within `ancestor`.
-///
-/// If `enforce_vis` is set, ensures that each descendant path component is visible to `ancestor`.
+/// Build a relative `DefPath` from `ancestor` to `def_id`, a definition within `ancestor`, directly or not.
+/// With `enforce_vis`, each component of the path must be visible to `ancestor`.
 fn descendant_def_path<'tcx>(tcx: TyCtxt<'tcx>, def_id: hir::DefId, ancestor: hir::DefId, enforce_vis: bool) -> Option<DefPath<'tcx>> {
     if !tcx.is_descendant_of(def_id, ancestor) { return None; }
 
@@ -524,10 +522,8 @@ fn descendant_def_path<'tcx>(tcx: TyCtxt<'tcx>, def_id: hir::DefId, ancestor: hi
 /// Build a relative `DefPath` to `def_id`, with each path component visible to `scope`,
 /// considering the entire lexical scope at `scope`, including enclosing "transparent" scopes.
 pub fn lexical_def_path<'tcx>(tcx: TyCtxt<'tcx>, def_id: hir::DefId, mut scope: hir::DefId) -> Result<DefPath<'tcx>, hir::DefId> {
-    // HACK: The built-in test harness expansion generates a `#[rustc_main]` function
-    //       that generates paths to (and through) private items,
-    //       which are only valid because of hygiene and cannot be replicated in user-written Rust code.
-    //       We leave these as-is, and do not force visibility constraints on them.
+    // HACK: The `#[rustc_main]` function of the built-in test harness has paths through private items, valid only
+    //       through hygiene, which no user code can write; they stay as they are, with no visibility constraints.
     let is_in_generated_test_main = hir::find_attr!(tcx, scope, RustcMain)
         && matches!(tcx.def_span(scope).ctxt().outer_expn_data().kind, ExpnKind::AstPass(AstPass::TestHarness));
 
@@ -569,14 +565,9 @@ pub fn lexical_def_path<'tcx>(tcx: TyCtxt<'tcx>, def_id: hir::DefId, mut scope: 
     Ok(def_path)
 }
 
-/// Query override for `visible_parent_map` with our fix applied from
-/// <https://github.com/rust-lang/rust/pull/159881>.
-/// See `tests/ui/hygiene/paths/doc_hidden_reexport_of_transitive_dep_item`.
-///
-/// Do not use directly, instead call `TyCtxt::visible_parent_map` as normal.
-/// A query override is applied for any "active" invocations of mutest-driver.
-// TODO: Remove once our fix is accepted into upstream and
-//       we upgrade to a version of the toolchain with the fix applied.
+/// The `visible_parent_map` query of mutest-driver, with <https://github.com/rust-lang/rust/pull/159881> applied (see
+/// `tests/ui/hygiene/paths/doc_hidden_reexport_of_transitive_dep_item`); call `TyCtxt::visible_parent_map` instead.
+// TODO: Remove once a toolchain with the fix is in use.
 pub fn visible_parent_map<'tcx>(tcx: TyCtxt<'tcx>) -> hir::DefIdMap<hir::DefId> {
     let mut visible_parent_map: hir::DefIdMap<hir::DefId> = Default::default();
     let mut fallback_map: Vec<(hir::DefId, hir::DefId)> = Default::default();
@@ -639,14 +630,8 @@ pub fn visible_parent_map<'tcx>(tcx: TyCtxt<'tcx>) -> hir::DefIdMap<hir::DefId> 
     visible_parent_map
 }
 
-/// Build up to `limit` absolute `DefPath` paths to `def_id`, with each path's every path component visible to `scope`.
-///
-/// Searches the module hierarchy of module children and re-exports
-/// starting from the definition's crate root if either
-/// the definition is in the local crate,
-/// the definition is in a crate in the extern prelude,
-/// there is an accessible path to an `extern crate` item of the definition's crate, or
-/// the definition's crate is accessible through another crate.
+/// Build up to `limit` absolute `DefPath` paths to `def_id`, each component visible to `scope`, through the children and
+/// re-exports of modules from the root of its crate: local, in the extern prelude, named by a visible `extern crate`, or reached through another crate.
 fn absolute_def_paths<'tcx>(
     tcx: TyCtxt<'tcx>,
     crate_res: &CrateResolutions<'tcx>,
@@ -854,10 +839,8 @@ pub fn visible_def_path<'tcx>(
         def_id = tcx.parent(def_id);
     }
 
-    // Prefer using a direct, local path to local items within the same module as the enclosing module (or parent modules) of the current scope.
-    // NOTE: This helps avoid visibility-related resolution issues in local items, see
-    //       `tests/ui/hygiene/rustc_res/private_ctor_not_available_in_same_scope_through_reexport`, and
-    //       `tests/ui/hygiene/rustc_res/private_ctor_not_available_in_child_scope_through_reexport`.
+    // A local item in the module of the scope or a parent takes a direct path: see `tests/ui/hygiene/rustc_res/private_ctor_not_available_in_same_scope_through_reexport`
+    // and `tests/ui/hygiene/rustc_res/private_ctor_not_available_in_child_scope_through_reexport`.
     if let Some(scope) = scope && let Some(local_def_id) = def_id.as_local() && def_id != scope {
         let mod_scope = match tcx.def_kind(scope) {
             hir::DefKind::Mod => scope,

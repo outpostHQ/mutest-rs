@@ -5,18 +5,8 @@
 //@ mutation-operators: bool_expr_negate
 //@ run-flags: -v --exhaustive
 
-//! Mutations may lead to infinite, or long-running test cases in certain cases.
-//! For threaded evaluation of such mutations, timeouts are necessary.
-//! Because threads cannot be safely cancelled externally in any environment
-//! (e.g. POSIX threads, or Windows threads),
-//! we instead inject "cancellation points" into the generated program.
-//!
-//! This test specficically tests the most important cancellation point for correctness:
-//! triggered by a mutated test thread re-entering any active code substitution point
-//! within the program.
-//! This is important, because without this forced cancellation, such a lingering test thread
-//! would continue execution of other mutated code, leading to undefined behavior
-//! composed of the partial behaviors of two or more mutations, changing over time.
+//! No thread can be stopped from outside, so a timed-out test thread is cancelled when it reenters a substitution point;
+//! otherwise it would run on into the code of the next mutation, a mix of two mutants that changes over time.
 
 use std::sync::atomic::{self, AtomicBool};
 
@@ -33,14 +23,11 @@ fn needs_cancellation(in_new_thread: Option<()>) {
     FIRST_MUTATION_NOT_CANCELLED_AFTER_REENTRY.store(false, atomic::Ordering::SeqCst);
 
     loop {
-        // NOTE: With a mutation swapping `true` to `false`, this first mutation will cause
-        //       an infinite loop, leading to a timeout.
+        // NOTE: The first mutation makes the loop endless; the sleep keeps it under the loop limit until the timeout.
+        std::thread::sleep(std::time::Duration::from_millis(1));
         if true {
-            // NOTE: Without cancellation, the moment the second mutation is enabled,
-            //       this first, lingering mutation test thread would have its behavior changed back
-            //       to that of the original code, meaning that execution would enter this block.
-            //       To signify this occurrence using something we can assert, we use a global variable
-            //       to signal to the assertion on the test thread of the second, synthetic mutation.
+            // NOTE: A lingering thread that the run did not cancel runs the original code once the second mutation
+            //       is active, and enters this block, which the assertion of the second mutation then sees.
             #[mutest::ignore]
             FIRST_MUTATION_NOT_CANCELLED_AFTER_REENTRY.store(true, atomic::Ordering::SeqCst);
 
@@ -64,9 +51,8 @@ fn trigger_second_mutation() {
 
 #[mutest::skip]
 fn assert_first_mutation_cancelled() {
-    // NOTE: This assertion succeeds iff the first mutation was cancelled,
-    //       which corresponds to a lack of detection of the second mutation
-    //       (i.e. the code of the second mutation ran without any interruption from the first mutation).
+    // NOTE: The assertion holds only if the first mutation was cancelled, so the second mutation, which ran
+    //       with no interruption from the first, stays undetected.
     assert_eq!(false, FIRST_MUTATION_NOT_CANCELLED_AFTER_REENTRY.load(atomic::Ordering::SeqCst));
 }
 

@@ -8,26 +8,30 @@ use mutest_exit_code as exit_code;
 use super::{ProfiledTest, runnable_tests, test, unrepeatable};
 use crate::config::MutationIsolation;
 use crate::journal::WorkerJournal;
+use crate::loop_limit::{self, LoopRecord, limit_loops};
 use crate::test_runner::{self, TestResult};
 
-/// Profiles the tests without mutations, or takes the profile of the crashed worker before this one.
-pub(super) fn reference_run(tests: Vec<test::TestDescAndFn>, journal: Option<&WorkerJournal>, isolation: MutationIsolation) -> Vec<ProfiledTest> {
+/// Profiles the tests without mutations, or takes the profile of the crashed worker before this one; then holds `loops` to their limits.
+pub(super) fn reference_run(tests: Vec<test::TestDescAndFn>, journal: Option<&WorkerJournal>, isolation: MutationIsolation, loops: &'static [LoopRecord]) -> Vec<ProfiledTest> {
     match journal.and_then(|journal| journal.earlier_profile(tests.iter().map(|test| test.desc.name.as_slice()))) {
         Some(profile) => {
             println!("reusing the reference test run of the crashed worker");
+            limit_loops(loops, journal.and_then(WorkerJournal::earlier_loops));
             tests.into_iter().zip(profile).map(|(test, (exec_time, ignored, unrepeatable))| ProfiledTest { test, result: if ignored { TestResult::Ignored } else { TestResult::Ok }, exec_time, unrepeatable, failure_output: Vec::new() }).collect()
         }
-        None => profile_passing_tests(tests, journal, isolation),
+        None => profile_passing_tests(tests, journal, isolation, loops),
     }
 }
 
-fn profile_passing_tests(tests: Vec<test::TestDescAndFn>, journal: Option<&WorkerJournal>, isolation: MutationIsolation) -> Vec<ProfiledTest> {
+fn profile_passing_tests(tests: Vec<test::TestDescAndFn>, journal: Option<&WorkerJournal>, isolation: MutationIsolation, loops: &'static [LoopRecord]) -> Vec<ProfiledTest> {
     println!("profiling reference test run");
     let Ok(mut profiled_tests) = profile_tests(tests);
     exit_unless_all_pass(&profiled_tests);
     // With every test in a child process, no test runs twice in one process.
     if !matches!(isolation, MutationIsolation::All) { unrepeatable::find(&mut profiled_tests); }
-    journal.inspect(|journal| journal.profiled(profiled_tests.iter().map(|test| (test.test.desc.name.as_slice(), test.exec_time, matches!(test.result, TestResult::Ignored), test.unrepeatable))));
+    limit_loops(loops, None);
+    let recorded = loop_limit::recorded().unwrap_or_default();
+    journal.inspect(|journal| journal.profiled(profiled_tests.iter().map(|test| (test.test.desc.name.as_slice(), test.exec_time, matches!(test.result, TestResult::Ignored), test.unrepeatable)), &recorded));
     profiled_tests
 }
 
